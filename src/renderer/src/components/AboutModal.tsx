@@ -1,0 +1,248 @@
+import React, { useEffect, useState } from 'react'
+import { IcClose } from './Icons'
+
+interface LibEntry {
+  name: string
+  version: string
+  license: string
+}
+
+const LIBS: LibEntry[] = [
+  { name: 'Electron',               version: '31', license: 'MIT' },
+  { name: 'React',                  version: '18', license: 'MIT' },
+  { name: 'Vite',                   version: '5',  license: 'MIT' },
+  { name: 'electron-vite',          version: '2',  license: 'MIT' },
+  { name: 'TypeScript',             version: '5',  license: 'Apache-2.0' },
+  { name: 'Tailwind CSS',           version: '3',  license: 'MIT' },
+  { name: 'CodeMirror',             version: '6',  license: 'MIT' },
+  { name: '@uiw/react-codemirror',  version: '4',  license: 'MIT' },
+  { name: 'markdown-it',            version: '14', license: 'MIT' },
+  { name: 'markdown-it-anchor',     version: '9',  license: 'MIT' },
+  { name: 'markdown-it-task-lists', version: '2',  license: 'MIT' },
+  { name: 'highlight.js',           version: '11', license: 'BSD-3-Clause' },
+  { name: '@electron-toolkit',      version: '3',  license: 'MIT' },
+]
+
+interface Props {
+  onClose: () => void
+}
+
+export default function AboutModal({ onClose }: Props): React.JSX.Element {
+  const [version, setVersion] = useState('...')
+
+  useEffect(() => {
+    window.api.getVersion().then(setVersion)
+  }, [])
+
+  // close on Escape
+  useEffect(() => {
+    const handler = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [onClose])
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 100,
+        background: 'rgba(0,0,0,0.5)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          background: 'var(--vsc-sidebar)',
+          border: '1px solid var(--vsc-border)',
+          borderRadius: 6,
+          width: 440,
+          maxHeight: '80vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.45)',
+        }}
+      >
+        {/* header */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '14px 16px 12px',
+            borderBottom: '1px solid var(--vsc-border)',
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+            <span style={{ fontWeight: 700, fontSize: 15, color: 'var(--vsc-text)' }}>
+              K-MD Viewer
+            </span>
+            <span
+              style={{
+                fontSize: 12,
+                color: 'var(--vsc-text-muted)',
+                fontFamily: 'var(--font-mono)',
+              }}
+            >
+              v{version}
+            </span>
+          </div>
+          <button
+            onClick={onClose}
+            style={{
+              width: 24,
+              height: 24,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              border: 'none',
+              borderRadius: 4,
+              background: 'transparent',
+              color: 'var(--vsc-text-muted)',
+              cursor: 'pointer',
+            }}
+            onMouseEnter={(e) => {
+              ;(e.currentTarget as HTMLElement).style.background = 'rgba(128,128,128,0.2)'
+              ;(e.currentTarget as HTMLElement).style.color = 'var(--vsc-text)'
+            }}
+            onMouseLeave={(e) => {
+              ;(e.currentTarget as HTMLElement).style.background = 'transparent'
+              ;(e.currentTarget as HTMLElement).style.color = 'var(--vsc-text-muted)'
+            }}
+          >
+            <IcClose size={14} />
+          </button>
+        </div>
+
+        {/* body */}
+        <div style={{ overflowY: 'auto', padding: '14px 16px 18px' }}>
+          <p style={{ fontSize: 12, color: 'var(--vsc-text-muted)', marginBottom: 14, lineHeight: 1.6 }}>
+            A markdown viewer/editor for multilingual documents.
+          </p>
+
+          {/* license badge */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 20 }}>
+            <span style={{ fontSize: 11, color: 'var(--vsc-text-muted)' }}>License</span>
+            <span
+              style={{
+                background: 'var(--vsc-accent)',
+                color: '#fff',
+                fontSize: 10,
+                padding: '2px 8px',
+                borderRadius: 10,
+                fontWeight: 700,
+                letterSpacing: '0.04em',
+              }}
+            >
+              MIT
+            </span>
+          </div>
+
+          {/* open source libraries */}
+          <div
+            style={{
+              fontSize: 11,
+              fontWeight: 700,
+              color: 'var(--vsc-text-muted)',
+              letterSpacing: '0.08em',
+              textTransform: 'uppercase',
+              marginBottom: 8,
+            }}
+          >
+            Open Source Libraries
+          </div>
+
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th
+                  style={{
+                    textAlign: 'left',
+                    padding: '4px 8px 4px 0',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: 'var(--vsc-text-muted)',
+                    borderBottom: '1px solid var(--vsc-border)',
+                  }}
+                >
+                  Library
+                </th>
+                <th
+                  style={{
+                    textAlign: 'right',
+                    padding: '4px 8px',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: 'var(--vsc-text-muted)',
+                    borderBottom: '1px solid var(--vsc-border)',
+                  }}
+                >
+                  Version
+                </th>
+                <th
+                  style={{
+                    textAlign: 'right',
+                    padding: '4px 0 4px 8px',
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: 'var(--vsc-text-muted)',
+                    borderBottom: '1px solid var(--vsc-border)',
+                  }}
+                >
+                  License
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {LIBS.map((lib) => (
+                <tr key={lib.name} style={{ borderBottom: '1px solid rgba(128,128,128,0.1)' }}>
+                  <td
+                    style={{
+                      padding: '5px 8px 5px 0',
+                      fontSize: 12,
+                      color: 'var(--vsc-text)',
+                    }}
+                  >
+                    {lib.name}
+                  </td>
+                  <td
+                    style={{
+                      padding: '5px 8px',
+                      textAlign: 'right',
+                      fontSize: 11,
+                      color: 'var(--vsc-text-muted)',
+                      fontFamily: 'var(--font-mono)',
+                    }}
+                  >
+                    {lib.version}
+                  </td>
+                  <td style={{ padding: '5px 0 5px 8px', textAlign: 'right' }}>
+                    <span
+                      style={{
+                        fontSize: 10,
+                        padding: '2px 7px',
+                        borderRadius: 8,
+                        border: '1px solid var(--vsc-border)',
+                        color: lib.license === 'MIT' ? 'var(--vsc-accent)' : 'var(--vsc-text-muted)',
+                        fontFamily: 'var(--font-mono)',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {lib.license}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  )
+}

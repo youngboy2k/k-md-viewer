@@ -1,0 +1,310 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* VS Code color palette */
+[data-theme="dark"] {
+  --vsc-editor:         #1e1e1e;
+  --vsc-sidebar:        #252526;
+  --vsc-activitybar:    #333333;
+  --vsc-tabbar:         #2d2d2d;
+  --vsc-tab-active:     #1e1e1e;
+  --vsc-tab-hover:      #2a2a2a;
+  --vsc-tab-border:     #252526;
+  --vsc-tab-active-border: #007acc;
+  --vsc-statusbar:      #007acc;
+  --vsc-statusbar-text: #ffffff;
+  --vsc-list-hover:     #2a2d2e;
+  --vsc-list-active:    #094771;
+  --vsc-border:         #3c3c3c;
+  --vsc-text:           #cccccc;
+  --vsc-text-muted:     #969696;
+  --vsc-text-dim:       #555555;
+  --vsc-accent:         #007acc;
+  --vsc-icon:           #d4d4d4;
+  --vsc-icon-inactive:  #858585;
+  --vsc-dirty:          #e8a23b;
+  --vsc-drop-bg:        rgba(0, 122, 204, 0.12);
+  --vsc-drop-border:    #007acc;
+}
+
+[data-theme="light"] {
+  --vsc-editor:         #ffffff;
+  --vsc-sidebar:        #f3f3f3;
+  --vsc-activitybar:    #2c2c2c;
+  --vsc-tabbar:         #ececec;
+  --vsc-tab-active:     #ffffff;
+  --vsc-tab-hover:      #f4f4f4;
+  --vsc-tab-border:     #e7e7e7;
+  --vsc-tab-active-border: #005fb8;
+  --vsc-statusbar:      #005fb8;
+  --vsc-statusbar-text: #ffffff;
+  --vsc-list-hover:     #e8e8e8;
+  --vsc-list-active:    #0060c0;
+  --vsc-border:         #e7e7e7;
+  --vsc-text:           #1f1f1f;
+  --vsc-text-muted:     #717171;
+  --vsc-text-dim:       #aaaaaa;
+  --vsc-accent:         #005fb8;
+  --vsc-icon:           #424242;
+  --vsc-icon-inactive:  #8e8e8e;
+  --vsc-dirty:          #cc8200;
+  --vsc-drop-bg:        rgba(0, 95, 184, 0.1);
+  --vsc-drop-border:    #005fb8;
+}
+
+/* base reset */
+:root {
+  --font-sans: -apple-system, 'Segoe UI', 'Noto Sans KR', sans-serif;
+  --font-mono: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* global scrollbar (VS Code style) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.4);
+  border-radius: 0;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(121, 121, 121, 0.7);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* tab bar horizontal scrollbar */
+.tabbar::-webkit-scrollbar {
+  height: 3px;
+}
+.tabbar::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.4);
+  border-radius: 0;
+  border: none;
+}
+.tabbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(121, 121, 121, 0.4) transparent;
+}
+
+/* draggable sash (resizer) */
+.vsc-sash {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  position: relative;
+  transition: background 0.1s;
+}
+.vsc-sash::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 2px;
+  width: 1px;
+  height: 100%;
+  background: var(--vsc-border);
+  transition: background 0.15s, left 0.1s, width 0.1s;
+}
+.vsc-sash:hover::after,
+.vsc-sash.dragging::after {
+  left: 0;
+  width: 5px;
+  background: var(--vsc-accent);
+}
+
+/* markdown preview */
+.md-preview {
+  font-family: var(--font-sans);
+  line-height: 1.7;
+  color: inherit;
+}
+
+.md-preview h1,
+.md-preview h2,
+.md-preview h3,
+.md-preview h4,
+.md-preview h5,
+.md-preview h6 {
+  font-weight: 600;
+  margin-top: 1.4em;
+  margin-bottom: 0.5em;
+  line-height: 1.3;
+}
+
+.md-preview h1 {
+  font-size: 2em;
+  border-bottom: 1px solid var(--vsc-border);
+  padding-bottom: 0.3em;
+}
+.md-preview h2 {
+  font-size: 1.5em;
+  border-bottom: 1px solid var(--vsc-border);
+  padding-bottom: 0.2em;
+}
+.md-preview h3 { font-size: 1.25em; }
+.md-preview h4 { font-size: 1.1em; }
+
+.md-preview p {
+  margin-bottom: 1em;
+}
+
+.md-preview ul,
+.md-preview ol {
+  margin-bottom: 1em;
+  padding-left: 2em;
+}
+.md-preview ul     { list-style: disc; }
+.md-preview ul ul  { list-style: circle; }
+.md-preview ul ul ul { list-style: square; }
+.md-preview ol     { list-style: decimal; }
+.md-preview li     { margin-bottom: 0.2em; }
+
+.md-preview blockquote {
+  border-left: 3px solid var(--vsc-accent);
+  padding: 4px 16px;
+  margin: 1em 0;
+  opacity: 0.85;
+}
+
+.md-preview code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  background: rgba(135, 135, 135, 0.15);
+}
+
+.md-preview pre {
+  margin: 1em 0;
+  border-radius: 0;
+  overflow-x: auto;
+}
+
+.md-preview pre code {
+  padding: 0;
+  background: transparent;
+  font-size: 0.875em;
+}
+
+/* code block wrapper */
+.md-preview .code-block-wrapper {
+  margin: 1em 0;
+  border-radius: 0;
+  overflow: hidden;
+  border: 1px solid var(--vsc-border);
+}
+
+.md-preview .code-block-wrapper pre {
+  margin: 0;
+  border-radius: 0;
+}
+
+/* code block header */
+.md-preview .code-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 12px;
+  background: rgba(128, 128, 128, 0.1);
+  border-bottom: 1px solid var(--vsc-border);
+  font-family: var(--font-mono);
+  font-size: 0.78em;
+}
+
+.md-preview .code-lang {
+  opacity: 0.55;
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+}
+
+.md-preview .copy-btn {
+  padding: 2px 8px;
+  border-radius: 2px;
+  border: 1px solid var(--vsc-border);
+  background: transparent;
+  color: inherit;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.12s, background 0.12s;
+}
+
+.md-preview .copy-btn:hover {
+  opacity: 1;
+  background: var(--vsc-list-hover);
+}
+
+.md-preview table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 1em;
+}
+
+.md-preview th,
+.md-preview td {
+  border: 1px solid var(--vsc-border);
+  padding: 6px 13px;
+  text-align: left;
+}
+
+.md-preview th {
+  font-weight: 600;
+  background: rgba(128, 128, 128, 0.08);
+}
+
+.md-preview a {
+  color: var(--vsc-accent);
+  text-decoration: none;
+}
+.md-preview a:hover {
+  text-decoration: underline;
+}
+
+.md-preview img {
+  max-width: 100%;
+}
+
+.md-preview hr {
+  border: none;
+  border-top: 1px solid var(--vsc-border);
+  margin: 1.5em 0;
+}
+
+.md-preview .task-list-item {
+  list-style: none;
+  margin-left: -1.5em;
+}
+.md-preview .task-list-item input {
+  margin-right: 0.5em;
+}
