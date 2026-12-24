@@ -29,6 +29,8 @@ function findAnchor(root: HTMLElement, fragment: string): Element | null {
     root.querySelector(`#${CSS.escape(id)}`)
 }
 
+const LOCAL_HOST = 'local.invalid'
+
 /** Resolves a link or image target to a local absolute path; null if it is not a local file */
 function resolveLocalPath(target: string, filePath: string): string | null {
   // "C:/a.png" would be parsed as a URL with scheme "c:"
@@ -38,13 +40,20 @@ function resolveLocalPath(target: string, filePath: string): string | null {
 
   const normalized = filePath.replace(/\\/g, '/')
   // encodeURI escapes % but leaves # and ?, which would otherwise cut the path short
-  const encoded = encodeURI(normalized.replace(/^\//, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')
+  const encoded = encodeURI(normalized.replace(/^\/(?!\/)/, '')).replace(/#/g, '%23').replace(/\?/g, '%3F')
   try {
-    const { host, pathname } = new URL(target, `file:///${encoded}`)
+    // Resolved against a dummy http host: with file: URLs, Chromium moves the server name of a
+    // network path (\\server\share, \\wsl.localhost\...) out of the pathname
+    const { host, pathname } = new URL(
+      target.replace(/^file:\/\/(localhost)?(?=\/)/i, ''),
+      `http://${LOCAL_HOST}/${encoded.replace(/^\/\//, '/')}`
+    )
+    if (host !== LOCAL_HOST) return null
     // Decode %XX (Korean, spaces), then strip leading slash before Windows drive letter: /C:/... → C:/...
     const path = safeDecode(pathname).replace(/^\/([A-Za-z]:)/, '$1')
-    // a document must not make the app contact a network share it is not on itself
-    if (host || (/^[\\/]{2}/.test(path) && !normalized.startsWith('//'))) return null
+    // a document must not make the app contact a network server other than the one it is on
+    const server = /^[\\/]{2}([^\\/]*)/.exec(path)?.[1].toLowerCase()
+    if (server !== undefined && server !== /^\/\/([^/]*)/.exec(normalized)?.[1].toLowerCase()) return null
     return path
   } catch {
     return null
