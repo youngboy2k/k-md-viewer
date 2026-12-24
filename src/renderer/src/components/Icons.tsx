@@ -44,6 +44,45 @@ export function IcFile(p: P) {
   )
 }
 
+export function IcOutline(p: P) {
+  return (
+    <S {...p}>
+      <line x1="4" y1="6" x2="20" y2="6" />
+      <line x1="8" y1="12" x2="20" y2="12" />
+      <line x1="8" y1="18" x2="20" y2="18" />
+    </S>
+  )
+}
+
+export function IcRecent(p: P) {
+  return (
+    <S {...p}>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 15.5 14" />
+    </S>
+  )
+}
+
+export function IcPrint(p: P) {
+  return (
+    <S {...p}>
+      <polyline points="6 9 6 2 18 2 18 9" />
+      <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+      <rect x="6" y="14" width="12" height="8" />
+    </S>
+  )
+}
+
+export function IcPdf(p: P) {
+  return (
+    <S {...p}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <text x="12" y="18" textAnchor="middle" fontSize="7" fontWeight="700" fill="currentColor" stroke="none">PDF</text>
+    </S>
+  )
+}
+
 export function IcFolder(p: P) {
   return (
     <S {...p}>

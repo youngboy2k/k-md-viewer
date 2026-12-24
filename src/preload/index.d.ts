@@ -33,6 +33,21 @@ export interface ConfirmOptions {
   defaultId?: number
 }
 
+export interface SearchResult {
+  /** line is 0-based */
+  matches: { filePath: string; line: number; text: string }[]
+  /** true if there were more matches than returned */
+  limited: boolean
+}
+
+export interface MenuItem {
+  /** "-" makes a separator */
+  label: string
+  enabled?: boolean
+  /** Shortcut to display, e.g. "Ctrl+W" */
+  shortcut?: string
+}
+
 declare global {
   interface Window {
     electron: ElectronAPI
@@ -44,11 +59,16 @@ declare global {
         entries: { name: string; fullPath: string; isDirectory: boolean }[]
       } | null>
       readFile: (filePath: string) => Promise<TextFile>
+      getMtimes: (paths: string[]) => Promise<(number | null)[]>
+      searchFolder: (folder: string, query: string) => Promise<SearchResult>
       confirm: (opts: ConfirmOptions) => Promise<number>
+      popupMenu: (items: MenuItem[]) => Promise<number | null>
       readFolder: (folderPath: string) => Promise<{
         folderPath: string
         entries: { name: string; fullPath: string; isDirectory: boolean }[]
       } | null>
+      print: () => Promise<void>
+      exportPdf: (defaultPath: string) => Promise<string | null>
       getVersion: () => Promise<string>
       getInitialFile: () => Promise<string | null>
       registerFileAssociation: () => Promise<boolean>

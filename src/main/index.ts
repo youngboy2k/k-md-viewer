@@ -1,8 +1,10 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu, nativeImage } from 'electron'
 import { join, extname, resolve } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { readFileSync, readdirSync, statSync } from 'fs'
+import { readFileSync, readdirSync, statSync, writeFileSync } from 'fs'
 import { spawnSync } from 'child_process'
+import { stat } from 'fs/promises'
+import { searchFolder } from './folderSearch'
 import { readTextFile, saveTextFile, type SaveRequest, type SaveResult } from './textFile'
 
 /** Returns the image MIME type, or null if the file is not a known image type */
@@ -166,7 +168,8 @@ if (!gotLock) {
     pendingFilePath = getArgFilePath(process.argv, process.cwd())
 
     app.on('browser-window-created', (_, window) => {
-      optimizer.watchWindowShortcuts(window)
+      // zoom: true lets Ctrl +/- through to the renderer, which zooms the document only
+      optimizer.watchWindowShortcuts(window, { zoom: true, escToCloseWindow: false })
     })
 
     // IPC: renderer calls this on mount to get the initial file path (if launched via file association)
@@ -209,6 +212,26 @@ if (!gotLock) {
       return saveTextFile({ ...req, filePath: result.filePath, force: true })
     })
 
+    // IPC: print the page (the renderer has prepared a print-only copy of the document)
+    ipcMain.handle('app:print', (event) => new Promise<void>((done, fail) => {
+      event.sender.print({ printBackground: true }, (success, reason) => {
+        if (success || /cancell?ed/i.test(reason)) done()
+        else fail(new Error(reason))
+      })
+    }))
+
+    // IPC: save the page as PDF; returns the path, or null if the dialog was canceled
+    ipcMain.handle('app:exportPdf', async (event, defaultPath: string): Promise<string | null> => {
+      const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender)!, {
+        defaultPath,
+        filters: [{ name: 'PDF', extensions: ['pdf'] }]
+      })
+      if (result.canceled || !result.filePath) return null
+      const pdf = await event.sender.printToPDF({ printBackground: true, preferCSSPageSize: true })
+      writeFileSync(result.filePath, pdf)
+      return result.filePath
+    })
+
     // IPC: open folder dialog
     ipcMain.handle('dialog:openFolder', async (event) => {
       const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
@@ -222,6 +245,17 @@ if (!gotLock) {
     // IPC: read a text file by path
     ipcMain.handle('file:read', async (_, filePath: string) => readTextFile(filePath))
 
+    // IPC: modification times of the open files (null = not accessible), used to detect external changes
+    ipcMain.handle('file:mtimes', (_, paths: string[]) =>
+      Promise.all(paths.map((path) => stat(path).then((s) => s.mtimeMs, () => null))))
+
+    // IPC: search all documents in a folder; a new search cancels the previous one
+    let searchId = 0
+    ipcMain.handle('folder:search', (_, folder: string, query: string) => {
+      const id = ++searchId
+      return searchFolder(folder, query, () => id !== searchId)
+    })
+
     // IPC: read folder entries without a dialog (used to restore the sidebar from session)
     ipcMain.handle('folder:read', async (_, folderPath: string) => {
       try {
@@ -230,6 +264,25 @@ if (!gotLock) {
         return null
       }
     })
+
+    // IPC: context menu at the mouse position (returns the clicked index, or null if dismissed)
+    ipcMain.handle('menu:popup', (
+      event,
+      items: { label: string; enabled?: boolean; shortcut?: string }[]
+    ) => new Promise<number | null>((done) => {
+      const menu = Menu.buildFromTemplate(items.map((item, index) => item.label === '-' ? { type: 'separator' } : ({
+        label: item.label.replace(/&/g, '&&'), // a single & would mark an access key
+        enabled: item.enabled ?? true,
+        accelerator: item.shortcut,
+        registerAccelerator: false, // shown only; the renderer handles shortcuts
+        click: () => done(index)
+      })))
+      menu.popup({
+        window: BrowserWindow.fromWebContents(event.sender)!,
+        // the menu may report closing before the click; the first done() wins
+        callback: () => setTimeout(() => done(null), 200)
+      })
+    }))
 
     // IPC: message box (returns the index of the clicked button; closing it returns the last one)
     ipcMain.handle('dialog:confirm', async (event, opts: {

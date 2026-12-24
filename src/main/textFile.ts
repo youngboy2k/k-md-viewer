@@ -63,6 +63,11 @@ function decode(data: Buffer): Decoded {
   return { text: raw.replace(/\r\n?/g, '\n'), encoding, bom, eol: crlf > lf ? '\r\n' : '\n' }
 }
 
+/** Decodes a text file; throws UNSUPPORTED_ENCODING if it is not text in a known encoding */
+export function decodeText(data: Buffer): string {
+  return decode(data).text
+}
+
 export function readTextFile(path: string): TextFile {
   const filePath = resolve(path)
   const mtimeMs = statSync(filePath).mtimeMs

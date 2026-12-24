@@ -1,6 +1,7 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react'
 import { useI18n } from '../i18n'
 import { IcFileSmall, IcFolder, IcFolderOpen, IcClose, IcChevronRight } from './Icons'
+import FolderSearch from './FolderSearch'
 
 interface FileEntry {
   name: string
@@ -14,6 +15,9 @@ interface FileSidebarProps {
   activeFile: string | null
   width: number
   onFileClick: (filePath: string) => void
+  /** Opens a search result; line is 0-based */
+  onOpenMatch: (filePath: string, line: number) => void
+  searchFocusRequest: number
   onOpenFolder: () => void
   onClose: () => void
 }
@@ -205,6 +209,8 @@ export default function FileSidebar({
   activeFile,
   width,
   onFileClick,
+  onOpenMatch,
+  searchFocusRequest,
   onOpenFolder,
   onClose,
 }: FileSidebarProps): React.JSX.Element {
@@ -349,34 +355,36 @@ export default function FileSidebar({
             </span>
           </div>
 
-          {/* file tree */}
-          <div className="flex-1 overflow-y-auto" style={{ paddingBottom: 8 }}>
-            {sortedRoot.length === 0 && (
-              <div
-                style={{
-                  padding: '12px 16px',
-                  fontSize: 12,
-                  color: 'var(--vsc-text-muted)',
-                  textAlign: 'center',
-                }}
-              >
-                {t.sidebar.noFiles}
-              </div>
-            )}
-            {sortedRoot.map((entry) => (
-              <TreeItem
-                key={entry.fullPath}
-                entry={entry}
-                depth={0}
-                activeFile={activeFile}
-                expanded={expanded}
-                subEntries={subEntries}
-                loading={loading}
-                onFileClick={onFileClick}
-                onToggle={handleToggle}
-              />
-            ))}
-          </div>
+          <FolderSearch key={folderPath} folderPath={folderPath} focusRequest={searchFocusRequest} onOpen={onOpenMatch}>
+            {/* file tree */}
+            <div className="flex-1 overflow-y-auto" style={{ paddingBottom: 8 }}>
+              {sortedRoot.length === 0 && (
+                <div
+                  style={{
+                    padding: '12px 16px',
+                    fontSize: 12,
+                    color: 'var(--vsc-text-muted)',
+                    textAlign: 'center',
+                  }}
+                >
+                  {t.sidebar.noFiles}
+                </div>
+              )}
+              {sortedRoot.map((entry) => (
+                <TreeItem
+                  key={entry.fullPath}
+                  entry={entry}
+                  depth={0}
+                  activeFile={activeFile}
+                  expanded={expanded}
+                  subEntries={subEntries}
+                  loading={loading}
+                  onFileClick={onFileClick}
+                  onToggle={handleToggle}
+                />
+              ))}
+            </div>
+          </FolderSearch>
         </>
       ) : (
         /* no folder selected */

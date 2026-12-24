@@ -3,13 +3,34 @@ import ActivityBar from './components/ActivityBar'
 import TabBar from './components/TabBar'
 import StatusBar from './components/StatusBar'
 import Editor, { EditorHandle } from './components/Editor'
-import Preview, { PreviewHandle } from './components/Preview'
+import Preview, { PreviewHandle, ScrollTarget } from './components/Preview'
+import OutlinePanel, { OUTLINE_WIDTH } from './components/OutlinePanel'
 import FileSidebar from './components/FileSidebar'
 import AboutModal from './components/AboutModal'
 import { useI18n } from './i18n'
 import { Tab, ViewMode, createTab, isEmptyTab } from './types'
 import { loadSession, saveSession } from './session'
+import { HEADING_ID_PREFIX, renderMarkdown, safeDecode, slugify, type Heading } from './markdown'
+import { useRenderedDocument } from './useRenderedDocument'
+import { addRecentFile, clearRecentFiles, getRecentFiles } from './recentFiles'
+import { withPrintDocument } from './printDocument'
 import type { TextFile } from '../../preload/index.d'
+
+const ZOOM_MIN = 50
+const ZOOM_MAX = 300
+const ZOOM_STEP = 10
+const clampZoom = (zoom: number): number => Math.min(Math.max(zoom, ZOOM_MIN), ZOOM_MAX)
+
+/** How often open files are checked for changes made by other programs */
+const FILE_CHECK_MS = 2000
+const MAX_HISTORY = 50
+
+/** A position the back/forward buttons can return to */
+interface HistoryEntry {
+  tabId: string
+  filePath: string | null
+  line: number
+}
 
 type DragTarget = 'sidebar' | 'split' | null
 
@@ -37,6 +58,9 @@ export default function App(): React.JSX.Element {
   const [showSidebar, setShowSidebar] = useState(_session?.showSidebar ?? false)
   const [sidebarWidth, setSidebarWidth] = useState(_session?.sidebarWidth ?? 220)
   const [splitRatio, setSplitRatio] = useState(_session?.splitRatio ?? 50)
+  const [showOutline, setShowOutline] = useState(_session?.showOutline ?? false)
+  const [searchFocusRequest, setSearchFocusRequest] = useState(0)
+  const [zoom, setZoom] = useState(clampZoom(_session?.zoom ?? 100))
   const [isDragOver, setIsDragOver] = useState(false)
   const [sashDragging, setSashDragging] = useState<DragTarget>(null)
 
@@ -86,40 +110,106 @@ export default function App(): React.JSX.Element {
 
   // open a file: switch to existing tab, reuse empty tab, or open a new one
   const openOrSwitchTab = useCallback(
-    ({ filePath: fp, content: fileContent, mtimeMs }: TextFile) => {
+    ({ filePath: fp, content: fileContent, mtimeMs }: TextFile): string => {
       const current = tabsRef.current
       const existing = current.find((tab) => tab.filePath === fp)
       if (existing) {
         // refresh from disk unless there are edits; those are checked for conflicts on save
         if (!existing.isDirty) patchTab(existing.id, { content: fileContent, mtimeMs })
         setActiveTabId(existing.id)
-        return
+        return existing.id
       }
       const active = current.find((tab) => tab.id === activeTabIdRef.current)
       if (active && isEmptyTab(active)) {
         patchTab(active.id, { filePath: fp, content: fileContent, isDirty: false, mtimeMs })
-        return
+        return active.id
       }
       const newTab = createTab(fileContent, fp, false, mtimeMs)
       setTabs((prev) => [...prev, newTab])
       setActiveTabId(newTab.id)
+      return newTab.id
     },
     [patchTab]
   )
 
-  // heading to scroll to once the linked document is shown
-  const [pendingAnchor, setPendingAnchor] = useState<{ filePath: string; anchor: string } | null>(null)
-  const clearPendingAnchor = useCallback(() => setPendingAnchor(null), [])
+  // position to show once a document has been opened
+  const [pendingTarget, setPendingTarget] = useState<(ScrollTarget & { tabId: string }) | null>(null)
+  const clearPendingTarget = useCallback(() => setPendingTarget(null), [])
 
-  const openPath = useCallback(async (fp: string, anchor?: string) => {
+  /** Opens a file, optionally at a position; returns false if it could not be opened */
+  const openPath = useCallback(async (fp: string, target?: ScrollTarget): Promise<boolean> => {
     try {
       const file = await window.api.readFile(fp)
-      openOrSwitchTab(file)
-      setPendingAnchor(anchor ? { filePath: file.filePath, anchor } : null)
+      const tabId = openOrSwitchTab(file)
+      addRecentFile(file.filePath)
+      setPendingTarget(target ? { tabId, ...target } : null)
+      return true
     } catch (e) {
       await showError(t.dialog.openFailed(fp.split(/[\\/]/).pop() ?? fp), e)
+      return false
     }
   }, [openOrSwitchTab, showError, t])
+
+  // back/forward history: positions before following a link, outline entry or search result
+  const topLine = useRef({ tabId: '', line: 0 })
+  const history = useRef<{ back: HistoryEntry[]; forward: HistoryEntry[] }>({ back: [], forward: [] })
+  const [historyState, setHistoryState] = useState({ back: false, forward: false })
+
+  const currentLocation = useCallback((): HistoryEntry => {
+    const tabId = activeTabIdRef.current
+    return {
+      tabId,
+      filePath: tabsRef.current.find((tab) => tab.id === tabId)?.filePath ?? null,
+      line: topLine.current.tabId === tabId ? topLine.current.line : 0,
+    }
+  }, [])
+
+  const updateHistoryState = useCallback(() => {
+    const { back, forward } = history.current
+    setHistoryState({ back: back.length > 0, forward: forward.length > 0 })
+  }, [])
+
+  const recordLocation = useCallback((from: HistoryEntry = currentLocation()) => {
+    history.current = { back: [...history.current.back, from].slice(-MAX_HISTORY), forward: [] }
+    updateHistoryState()
+  }, [currentLocation, updateHistoryState])
+  const recordCurrentLocation = useCallback(() => recordLocation(), [recordLocation])
+
+  const travel = useCallback(async (direction: 'back' | 'forward') => {
+    const from = currentLocation()
+    const stack = history.current[direction]
+    let entry = stack.pop()
+    // an unsaved document whose tab was closed cannot be reopened
+    while (entry && !entry.filePath && !tabsRef.current.some((tab) => tab.id === entry!.tabId)) entry = stack.pop()
+    if (entry) {
+      const { tabId, filePath: fp, line } = entry
+      let shown = true
+      if (tabsRef.current.some((tab) => tab.id === tabId && tab.filePath === fp)) {
+        setActiveTabId(tabId)
+        setPendingTarget({ tabId, line })
+      } else {
+        shown = fp !== null && await openPath(fp, { line })
+      }
+      if (shown) history.current[direction === 'back' ? 'forward' : 'back'].push(from)
+    }
+    updateHistoryState()
+  }, [currentLocation, openPath, updateHistoryState])
+  const goBack = useCallback(() => travel('back'), [travel])
+  const goForward = useCallback(() => travel('forward'), [travel])
+
+  /** Opens a file and lets "back" return to the current position */
+  const navigateTo = useCallback(async (fp: string, target?: ScrollTarget) => {
+    const from = currentLocation()
+    if (await openPath(fp, target)) recordLocation(from)
+  }, [currentLocation, openPath, recordLocation])
+  const handleOpenLink = useCallback(
+    (fp: string, anchor?: string) => { void navigateTo(fp, anchor ? { anchor } : undefined) },
+    [navigateTo]
+  )
+  const handleOpenMatch = useCallback(
+    (fp: string, line: number) => { void navigateTo(fp, { line }) },
+    [navigateTo]
+  )
 
   const openPathRef = useRef(openPath)
   useEffect(() => { openPathRef.current = openPath }, [openPath])
@@ -156,6 +246,7 @@ export default function App(): React.JSX.Element {
       if (result.status !== 'saved') return false
 
       const { filePath: savedPath, mtimeMs, convertedToUtf8 } = result
+      addRecentFile(savedPath)
       setTabs((prev) => prev.map((item) => item.id === id
         // still dirty if something was typed while saving
         ? { ...item, filePath: savedPath, mtimeMs, isDirty: item.content !== tab.content }
@@ -184,41 +275,80 @@ export default function App(): React.JSX.Element {
     setActiveTabId(tab.id)
   }, [])
 
-  const handleCloseTab = useCallback(
-    async (id: string) => {
-      const tab = tabsRef.current.find((item) => item.id === id)
-      if (!tab) return
+  // closes the given tabs; asks once about unsaved changes and closes nothing if that is canceled
+  const closeTabs = useCallback(
+    async (ids: string[]) => {
+      const dirty = tabsRef.current.filter((tab) => ids.includes(tab.id) && tab.isDirty)
 
-      if (tab.isDirty) {
+      if (dirty.length > 0) {
+        const single = dirty.length === 1
         const res = await window.api.confirm({
           title: t.dialog.unsavedTitle,
-          message: t.dialog.unsavedMessage(tabName(tab)),
-          buttons: [t.dialog.save, t.dialog.dontSave, t.dialog.cancel],
+          message: single ? t.dialog.unsavedMessage(tabName(dirty[0])) : t.dialog.unsavedMany(dirty.length),
+          detail: single ? undefined : dirty.map(tabName).join('\n'),
+          buttons: [single ? t.dialog.save : t.dialog.saveAll, t.dialog.dontSave, t.dialog.cancel],
         })
         if (res === 2) return
         if (res === 0) {
-          if (!(await saveTab(id))) return
-          // typed while saving: keep the tab open
-          if (tabsRef.current.find((item) => item.id === id)?.content !== tab.content) return
+          for (const tab of dirty) {
+            if (!(await saveTab(tab.id))) return
+          }
+          // typed while saving: keep the tabs open
+          const changed = (tab: Tab): boolean =>
+            tabsRef.current.find((item) => item.id === tab.id)?.content !== tab.content
+          if (dirty.some(changed)) return
         }
       }
 
       const current = tabsRef.current
-      const idx = current.findIndex((item) => item.id === id)
-      if (idx < 0) return
-      const next = current.filter((item) => item.id !== id)
+      const next = current.filter((tab) => !ids.includes(tab.id))
+      if (next.length === current.length) return
       if (next.length === 0) next.push(createTab())
-      if (id === activeTabIdRef.current) setActiveTabId(next[Math.max(0, idx - 1)].id)
+      if (!next.some((tab) => tab.id === activeTabIdRef.current)) {
+        // activate the nearest remaining tab on the left, or the first one
+        const activeIdx = current.findIndex((tab) => tab.id === activeTabIdRef.current)
+        const left = current.slice(0, activeIdx).reverse().find((tab) => !ids.includes(tab.id))
+        setActiveTabId((left ?? next[0]).id)
+      }
       setTabs(next)
     },
     [saveTab, tabName, t]
   )
+  const handleCloseTab = useCallback((id: string) => closeTabs([id]), [closeTabs])
+
+  const handleTabContextMenu = useCallback(async (id: string) => {
+    const choice = await window.api.popupMenu([
+      { label: t.tabs.menuClose, shortcut: 'Ctrl+W' },
+      { label: t.tabs.menuCloseOthers, enabled: tabsRef.current.length > 1 },
+      { label: t.tabs.menuCloseAll },
+    ])
+    const all = tabsRef.current.map((tab) => tab.id)
+    if (choice === 0) await closeTabs([id])
+    if (choice === 1) await closeTabs(all.filter((other) => other !== id))
+    if (choice === 2) await closeTabs(all)
+  }, [closeTabs, t])
 
   // file and folder handlers
   const handleOpenFile = useCallback(async () => {
     const fp = await window.api.openFile()
     if (fp) await openPath(fp)
   }, [openPath])
+
+  const handleOpenRecent = useCallback(async () => {
+    const recent = getRecentFiles()
+    if (recent.length === 0) {
+      await window.api.popupMenu([{ label: t.nav.recentEmpty, enabled: false }])
+      return
+    }
+    const choice = await window.api.popupMenu([
+      ...recent.map((path) => ({ label: path })),
+      { label: '-' },
+      { label: t.nav.recentClear },
+    ])
+    if (choice === null) return
+    if (choice < recent.length) await openPath(recent[choice])
+    else clearRecentFiles()
+  }, [openPath, t])
 
   const handleOpenFolder = useCallback(async () => {
     try {
@@ -236,6 +366,125 @@ export default function App(): React.JSX.Element {
   const handleSave = useCallback(() => saveTab(activeTabId), [saveTab, activeTabId])
   const handleSaveAs = useCallback(() => saveTab(activeTabId, true), [saveTab, activeTabId])
 
+  // follow changes made by other programs; tabs with unsaved edits are left alone and checked on save
+  useEffect(() => {
+    let checking = false
+    const check = async (): Promise<void> => {
+      if (checking || document.hidden) return
+      checking = true
+      try {
+        const watched = tabsRef.current.filter((tab) => tab.filePath && !tab.isDirty && !savingTabs.current.has(tab.id))
+        if (watched.length === 0) return
+        const mtimes = await window.api.getMtimes(watched.map((tab) => tab.filePath!))
+        for (const [i, tab] of watched.entries()) {
+          if (mtimes[i] === null || mtimes[i] === tab.mtimeMs) continue
+          const file = await window.api.readFile(tab.filePath!).catch(() => null)
+          if (!file || savingTabs.current.has(tab.id)) continue
+          setTabs((prev) => prev.map((item) =>
+            // unchanged since the check started: not edited, saved or reloaded in the meantime
+            item.id === tab.id && !item.isDirty && item.filePath === tab.filePath && item.mtimeMs === tab.mtimeMs
+              ? { ...item, content: file.content, mtimeMs: file.mtimeMs }
+              : item))
+        }
+      } finally {
+        checking = false
+      }
+    }
+    const timer = setInterval(check, FILE_CHECK_MS)
+    window.addEventListener('focus', check)
+    return () => { clearInterval(timer); window.removeEventListener('focus', check) }
+  }, [])
+
+  // rendered document, shared by the preview and the outline
+  const rendered = useRenderedDocument(activeTabId, content, viewMode !== 'editor' || showOutline)
+  const headingsRef = useRef<Heading[]>([])
+  headingsRef.current = rendered.headings
+
+  // remembers the visible position; re-renders only when another heading becomes active
+  const [activeHeading, setActiveHeading] = useState<number | null>(null)
+  const noteTopLine = useCallback((line: number) => {
+    topLine.current = { tabId: activeTabIdRef.current, line }
+    let active: number | null = null
+    for (const heading of headingsRef.current) {
+      if (heading.line > line) break
+      active = heading.line
+    }
+    setActiveHeading(active)
+  }, [])
+  useEffect(() => { noteTopLine(0) }, [activeTabId, noteTopLine])
+
+  const handleSelectHeading = useCallback((heading: Heading) => {
+    recordLocation()
+    if (previewRef.current) previewRef.current.scrollToLine(heading.line)
+    else editorRef.current?.scrollToLine(heading.line)
+  }, [recordLocation])
+
+  // the preview handles pending targets itself; in editor mode the editor has to scroll
+  useEffect(() => {
+    if (viewMode !== 'editor' || pendingTarget?.tabId !== activeTabId) return
+    const { anchor, line } = pendingTarget
+    const id = anchor && HEADING_ID_PREFIX + slugify(safeDecode(anchor))
+    const targetLine = id ? renderMarkdown(content).headings.find((heading) => heading.id === id)?.line : line
+    // CodeMirror creates its view after this effect
+    const timer = setTimeout(() => {
+      if (targetLine !== undefined) editorRef.current?.scrollToLine(targetLine)
+      setPendingTarget(null)
+    }, 50)
+    return () => clearTimeout(timer)
+  }, [viewMode, pendingTarget, activeTabId, content])
+
+  // print / PDF: works on the active tab, including unsaved edits
+  const printing = useRef(false)
+  const runPrintJob = useCallback(async (kind: 'print' | 'pdf') => {
+    const tab = tabsRef.current.find((item) => item.id === activeTabIdRef.current)
+    if (!tab || printing.current) return
+    printing.current = true
+    const title = tabName(tab).replace(/\.(md|markdown|txt)$/i, '')
+    try {
+      await withPrintDocument(tab.content, tab.filePath, title, async () => {
+        if (kind === 'print') return window.api.print()
+        const folder = tab.filePath?.replace(/[^\\/]+$/, '') ?? ''
+        const saved = await window.api.exportPdf(`${folder}${title}.pdf`)
+        if (saved) {
+          await window.api.confirm({
+            type: 'info',
+            title: 'PDF',
+            message: t.dialog.pdfSaved,
+            detail: saved,
+            buttons: [t.dialog.ok],
+          })
+        }
+      })
+    } catch (e) {
+      await showError(kind === 'print' ? t.dialog.printFailed : t.dialog.pdfFailed, e)
+    } finally {
+      printing.current = false
+    }
+  }, [showError, tabName, t])
+  const handlePrint = useCallback(() => runPrintJob('print'), [runPrintJob])
+  const handleExportPdf = useCallback(() => runPrintJob('pdf'), [runPrintJob])
+
+  // zoom (document only, not the app's own controls)
+  const zoomIn = useCallback(() => setZoom((z) => clampZoom(z + ZOOM_STEP)), [])
+  const zoomOut = useCallback(() => setZoom((z) => clampZoom(z - ZOOM_STEP)), [])
+  const zoomReset = useCallback(() => setZoom(100), [])
+
+  useEffect(() => {
+    // one mouse wheel notch is about 100; touchpad pinches arrive as many small steps
+    let travelled = 0
+    const handler = (e: WheelEvent): void => {
+      if (!e.ctrlKey) return
+      e.preventDefault()
+      travelled += e.deltaY
+      if (Math.abs(travelled) < 50) return
+      if (travelled < 0) zoomIn()
+      else zoomOut()
+      travelled = 0
+    }
+    window.addEventListener('wheel', handler, { passive: false })
+    return () => window.removeEventListener('wheel', handler)
+  }, [zoomIn, zoomOut])
+
   const handleContentChange = useCallback(
     (val: string) => { patchTab(activeTabId, { content: val, isDirty: true }) },
     [activeTabId, patchTab]
@@ -244,16 +493,53 @@ export default function App(): React.JSX.Element {
   // keyboard shortcuts
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
-      if (e.ctrlKey && e.key === 'o') { e.preventDefault(); handleOpenFile() }
+      if (e.ctrlKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault()
+        if (e.shiftKey) setShowOutline((v) => !v)
+        else handleOpenFile()
+      }
       if (e.ctrlKey && e.shiftKey && e.key === 'S') { e.preventDefault(); handleSaveAs() }
       if (e.ctrlKey && !e.shiftKey && e.key === 's') { e.preventDefault(); handleSave() }
       if (e.ctrlKey && e.key === '\\') { e.preventDefault(); setShowSidebar((v) => !v) }
       if (e.ctrlKey && e.key === 't') { e.preventDefault(); handleNewTab() }
       if (e.ctrlKey && e.key === 'w') { e.preventDefault(); handleCloseTab(activeTabId) }
+      if (e.ctrlKey && e.key.toLowerCase() === 'p') {
+        e.preventDefault()
+        if (e.shiftKey) handleExportPdf()
+        else handlePrint()
+      }
+      const key = e.key.toLowerCase()
+      if (e.ctrlKey && e.shiftKey && key === 'f') {
+        e.preventDefault()
+        setShowSidebar(true)
+        setSearchFocusRequest((n) => n + 1)
+      }
+      // inside the editor, CodeMirror opens its own search
+      if (e.ctrlKey && !e.shiftKey && key === 'f' && !(e.target as Element).closest?.('.cm-editor')) {
+        e.preventDefault()
+        if (previewRef.current) previewRef.current.openFind()
+        else editorRef.current?.openFind()
+      }
+      if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack() }
+      if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward() }
+      if (e.ctrlKey && (e.key === '+' || e.key === '=')) { e.preventDefault(); zoomIn() }
+      if (e.ctrlKey && e.key === '-') { e.preventDefault(); zoomOut() }
+      if (e.ctrlKey && e.key === '0') { e.preventDefault(); zoomReset() }
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [handleOpenFile, handleSave, handleSaveAs, handleNewTab, handleCloseTab, activeTabId])
+  }, [handleOpenFile, handleSave, handleSaveAs, handleNewTab, handleCloseTab, activeTabId,
+    handlePrint, handleExportPdf, zoomIn, zoomOut, zoomReset, goBack, goForward])
+
+  // back/forward buttons of the mouse
+  useEffect(() => {
+    const handler = (e: MouseEvent): void => {
+      if (e.button === 3) { e.preventDefault(); goBack() }
+      if (e.button === 4) { e.preventDefault(); goForward() }
+    }
+    window.addEventListener('mouseup', handler)
+    return () => window.removeEventListener('mouseup', handler)
+  }, [goBack, goForward])
 
   // startup: restore session tabs and handle file association
   const initStarted = useRef(false)
@@ -298,6 +584,7 @@ export default function App(): React.JSX.Element {
         try {
           const r = await window.api.readFile(initialFilePath)
           initialTab = createTab(r.content, r.filePath, false, r.mtimeMs)
+          addRecentFile(r.filePath)
         } catch (e) {
           void showError(t.dialog.openFailed(initialFilePath), e)
         }
@@ -351,6 +638,8 @@ export default function App(): React.JSX.Element {
     showSidebar,
     sidebarWidth,
     folderPath,
+    zoom,
+    showOutline,
   })
   const persistSessionRef = useRef(persistSession)
   persistSessionRef.current = persistSession
@@ -359,7 +648,7 @@ export default function App(): React.JSX.Element {
     if (!ready) return
     saveTimerRef.current = window.setTimeout(() => persistSessionRef.current(), 500)
     return () => clearTimeout(saveTimerRef.current)
-  }, [ready, tabs, activeTabId, viewMode, splitRatio, isDark, showSidebar, sidebarWidth, folderPath])
+  }, [ready, tabs, activeTabId, viewMode, splitRatio, isDark, showSidebar, sidebarWidth, folderPath, zoom, showOutline])
 
   const closeConfirmed = useRef(false)
   useEffect(() => {
@@ -392,18 +681,20 @@ export default function App(): React.JSX.Element {
   }
 
   const handleEditorScrollLine = useCallback((line: number) => {
+    noteTopLine(line)
     if (syncSourceRef.current === 'preview') return
     syncSourceRef.current = 'editor'
     previewRef.current?.scrollToLine(line)
     clearSyncSource()
-  }, [])
+  }, [noteTopLine])
 
   const handlePreviewScrollLine = useCallback((line: number) => {
+    noteTopLine(line)
     if (syncSourceRef.current === 'editor') return
     syncSourceRef.current = 'preview'
     editorRef.current?.scrollToLine(line)
     clearSyncSource()
-  }, [])
+  }, [noteTopLine])
 
   // drag-and-drop
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -438,11 +729,12 @@ export default function App(): React.JSX.Element {
         setSidebarWidth(Math.min(Math.max(e.clientX - rect.left - 48, 120), 600))
       } else if (dragTarget.current === 'split') {
         const sidebarW = showSidebar ? sidebarWidth : 0
-        const ratio = ((e.clientX - rect.left - 48 - sidebarW) / (rect.width - 48 - sidebarW)) * 100
+        const outlineW = showOutline ? OUTLINE_WIDTH : 0
+        const ratio = ((e.clientX - rect.left - 48 - sidebarW) / (rect.width - 48 - sidebarW - outlineW)) * 100
         setSplitRatio(Math.min(Math.max(ratio, 20), 80))
       }
     },
-    [showSidebar, sidebarWidth]
+    [showSidebar, sidebarWidth, showOutline]
   )
 
   const onMouseUp = useCallback(() => {
@@ -450,7 +742,28 @@ export default function App(): React.JSX.Element {
     setSashDragging(null)
   }, [])
 
-  const anchor = pendingAnchor?.filePath === filePath ? pendingAnchor?.anchor : null
+  const target = pendingTarget?.tabId === activeTabId ? pendingTarget : null
+
+  const editorProps = {
+    ref: editorRef,
+    content,
+    onChange: handleContentChange,
+    onScrollLine: handleEditorScrollLine,
+    isDark,
+    zoom,
+  }
+  const previewProps = {
+    ref: previewRef,
+    html: rendered.html,
+    onScrollLine: handlePreviewScrollLine,
+    isDark,
+    zoom,
+    filePath,
+    onOpenFile: handleOpenLink,
+    onNavigate: recordCurrentLocation,
+    target,
+    onTargetShown: clearPendingTarget,
+  }
 
   // render
   return (
@@ -509,6 +822,11 @@ export default function App(): React.JSX.Element {
           onOpenFolder={handleOpenFolder}
           onSave={handleSave}
           onSaveAs={handleSaveAs}
+          onOpenRecent={handleOpenRecent}
+          showOutline={showOutline}
+          onToggleOutline={() => setShowOutline((v) => !v)}
+          onPrint={handlePrint}
+          onExportPdf={handleExportPdf}
           showSidebar={showSidebar}
           onToggleSidebar={() => setShowSidebar((v) => !v)}
           isDirty={isDirty}
@@ -525,7 +843,9 @@ export default function App(): React.JSX.Element {
               entries={folderEntries}
               activeFile={filePath}
               width={sidebarWidth}
-              onFileClick={openPath}
+              onFileClick={(fp) => { void openPath(fp) }}
+              onOpenMatch={handleOpenMatch}
+              searchFocusRequest={searchFocusRequest}
               onOpenFolder={handleOpenFolder}
               onClose={() => setShowSidebar(false)}
             />
@@ -547,6 +867,11 @@ export default function App(): React.JSX.Element {
             onSwitch={setActiveTabId}
             onNew={handleNewTab}
             onClose={handleCloseTab}
+            onContextMenu={handleTabContextMenu}
+            canGoBack={historyState.back}
+            canGoForward={historyState.forward}
+            onBack={goBack}
+            onForward={goForward}
           />
 
           {/* content */}
@@ -554,27 +879,20 @@ export default function App(): React.JSX.Element {
 
             {viewMode === 'preview' && (
               <div className="flex-1 overflow-hidden">
-                <Preview key={activeTabId} content={content} isDark={isDark} filePath={filePath} onOpenFile={openPath} anchor={anchor} onAnchorShown={clearPendingAnchor} />
+                <Preview key={activeTabId} {...previewProps} />
               </div>
             )}
 
             {viewMode === 'editor' && (
               <div className="flex-1 overflow-hidden">
-                <Editor key={activeTabId} content={content} onChange={handleContentChange} isDark={isDark} />
+                <Editor key={activeTabId} {...editorProps} />
               </div>
             )}
 
             {viewMode === 'split' && (
               <>
                 <div style={{ width: `${splitRatio}%` }} className="overflow-hidden">
-                  <Editor
-                    key={activeTabId}
-                    ref={editorRef}
-                    content={content}
-                    onChange={handleContentChange}
-                    onScrollLine={handleEditorScrollLine}
-                    isDark={isDark}
-                  />
+                  <Editor key={activeTabId} {...editorProps} />
                 </div>
                 {/* sash handle between editor and preview */}
                 <div
@@ -582,26 +900,21 @@ export default function App(): React.JSX.Element {
                   onMouseDown={() => { dragTarget.current = 'split'; setSashDragging('split') }}
                 />
                 <div style={{ width: `${100 - splitRatio}%` }} className="overflow-hidden">
-                  <Preview
-                    key={activeTabId}
-                    ref={previewRef}
-                    content={content}
-                    onScrollLine={handlePreviewScrollLine}
-                    isDark={isDark}
-                    filePath={filePath}
-                    onOpenFile={openPath}
-                    anchor={anchor}
-                    onAnchorShown={clearPendingAnchor}
-                  />
+                  <Preview key={activeTabId} {...previewProps} />
                 </div>
               </>
+            )}
+
+            {showOutline && (
+              <OutlinePanel headings={rendered.headings} activeLine={activeHeading} onSelect={handleSelectHeading} />
             )}
           </div>
         </div>
       </div>
 
       {/* status bar */}
-      <StatusBar filePath={filePath} isDirty={isDirty} viewMode={viewMode} />
+      <StatusBar filePath={filePath} isDirty={isDirty} viewMode={viewMode}
+        zoom={zoom} onZoomIn={zoomIn} onZoomOut={zoomOut} onZoomReset={zoomReset} />
 
       {/* about modal */}
       {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}

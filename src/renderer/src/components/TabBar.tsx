@@ -8,7 +8,12 @@ interface TabBarProps {
   activeTabId: string
   onSwitch: (id: string) => void
   onNew: () => void
+  canGoBack: boolean
+  canGoForward: boolean
+  onBack: () => void
+  onForward: () => void
   onClose: (id: string) => void
+  onContextMenu: (id: string) => void
 }
 
 interface TabItemProps {
@@ -16,10 +21,11 @@ interface TabItemProps {
   isActive: boolean
   onSwitch: () => void
   onClose: () => void
+  onContextMenu: () => void
   tabRef?: React.Ref<HTMLDivElement>
 }
 
-function TabItem({ tab, isActive, onSwitch, onClose, tabRef }: TabItemProps) {
+function TabItem({ tab, isActive, onSwitch, onClose, onContextMenu, tabRef }: TabItemProps) {
   const { t } = useI18n()
   const [hovered, setHovered] = useState(false)
 
@@ -38,6 +44,7 @@ function TabItem({ tab, isActive, onSwitch, onClose, tabRef }: TabItemProps) {
           onClose()
         }
       }}
+      onContextMenu={(e) => { e.preventDefault(); onContextMenu() }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       title={tab.filePath ?? name}
@@ -126,7 +133,9 @@ function TabItem({ tab, isActive, onSwitch, onClose, tabRef }: TabItemProps) {
   )
 }
 
-export default function TabBar({ tabs, activeTabId, onSwitch, onNew, onClose }: TabBarProps): React.JSX.Element {
+export default function TabBar({
+  tabs, activeTabId, onSwitch, onNew, onClose, onContextMenu, canGoBack, canGoForward, onBack, onForward,
+}: TabBarProps): React.JSX.Element {
   const { t } = useI18n()
   const activeTabElRef = useRef<HTMLDivElement>(null)
   const [newHovered, setNewHovered] = useState(false)
@@ -137,46 +146,50 @@ export default function TabBar({ tabs, activeTabId, onSwitch, onNew, onClose }: 
 
   return (
     <div
-      className="tabbar flex flex-shrink-0 overflow-x-auto"
-      style={{
-        height: 35,
-        background: 'var(--vsc-tabbar)',
-        borderBottom: '1px solid var(--vsc-tab-border)',
-      }}
+      className="flex flex-shrink-0"
+      style={{ height: 35, background: 'var(--vsc-tabbar)', borderBottom: '1px solid var(--vsc-tab-border)' }}
     >
-      {tabs.map((tab) => (
-        <TabItem
-          key={tab.id}
-          tab={tab}
-          isActive={tab.id === activeTabId}
-          onSwitch={() => onSwitch(tab.id)}
-          onClose={() => onClose(tab.id)}
-          tabRef={tab.id === activeTabId ? activeTabElRef : undefined}
-        />
-      ))}
+      {/* history */}
+      <div className="history-buttons">
+        <button onClick={onBack} disabled={!canGoBack} title={`${t.nav.back} (Alt+←)`}>←</button>
+        <button onClick={onForward} disabled={!canGoForward} title={`${t.nav.forward} (Alt+→)`}>→</button>
+      </div>
+      <div className="tabbar flex flex-1 overflow-x-auto" style={{ minWidth: 0 }}>
+        {tabs.map((tab) => (
+          <TabItem
+            key={tab.id}
+            tab={tab}
+            isActive={tab.id === activeTabId}
+            onSwitch={() => onSwitch(tab.id)}
+            onClose={() => onClose(tab.id)}
+            onContextMenu={() => onContextMenu(tab.id)}
+            tabRef={tab.id === activeTabId ? activeTabElRef : undefined}
+          />
+        ))}
 
-      {/* new tab button */}
-      <button
-        onClick={onNew}
-        title={t.tabs.newTab}
-        onMouseEnter={() => setNewHovered(true)}
-        onMouseLeave={() => setNewHovered(false)}
-        style={{
-          flexShrink: 0,
-          width: 35,
-          height: '100%',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          border: 'none',
-          background: newHovered ? 'rgba(128,128,128,0.15)' : 'transparent',
-          cursor: 'pointer',
-          color: newHovered ? 'var(--vsc-text)' : 'var(--vsc-text-muted)',
-          transition: 'background 0.1s, color 0.1s',
-        }}
-      >
-        <IcPlus size={15} />
-      </button>
+        {/* new tab button */}
+        <button
+          onClick={onNew}
+          title={t.tabs.newTab}
+          onMouseEnter={() => setNewHovered(true)}
+          onMouseLeave={() => setNewHovered(false)}
+          style={{
+            flexShrink: 0,
+            width: 35,
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            border: 'none',
+            background: newHovered ? 'rgba(128,128,128,0.15)' : 'transparent',
+            cursor: 'pointer',
+            color: newHovered ? 'var(--vsc-text)' : 'var(--vsc-text-muted)',
+            transition: 'background 0.1s, color 0.1s',
+          }}
+        >
+          <IcPlus size={15} />
+        </button>
+      </div>
     </div>
   )
 }

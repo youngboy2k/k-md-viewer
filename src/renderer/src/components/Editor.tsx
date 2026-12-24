@@ -1,12 +1,14 @@
-import React, { useCallback, useMemo, useRef, forwardRef, useImperativeHandle } from 'react'
+import React, { useCallback, useLayoutEffect, useMemo, useRef, forwardRef, useImperativeHandle } from 'react'
 import CodeMirror, { ReactCodeMirrorRef } from '@uiw/react-codemirror'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { languages } from '@codemirror/language-data'
 import { oneDark } from '@codemirror/theme-one-dark'
+import { openSearchPanel } from '@codemirror/search'
 import { EditorView } from 'codemirror'
 
 export interface EditorHandle {
   scrollToLine: (line: number) => void
+  openFind: () => void
 }
 
 interface EditorProps {
@@ -14,6 +16,8 @@ interface EditorProps {
   onChange: (value: string) => void
   onScrollLine?: (line: number) => void
   isDark: boolean
+  /** Zoom level in percent */
+  zoom: number
 }
 
 const lightTheme = EditorView.theme({
@@ -34,12 +38,47 @@ const darkTheme = EditorView.theme({
   '.cm-activeLine': { backgroundColor: 'rgba(255,255,255,0.03)' },
 })
 
+// Font size instead of CSS zoom: CodeMirror's mouse position math does not support zoom.
+// Cached because every EditorView.theme() call adds a stylesheet to the page.
+const zoomThemes = new Map<number, ReturnType<typeof EditorView.theme>>()
+function zoomTheme(zoom: number): ReturnType<typeof EditorView.theme> {
+  let theme = zoomThemes.get(zoom)
+  if (!theme) {
+    theme = EditorView.theme({ '.cm-scroller': { fontSize: `${(14 * zoom) / 100}px` } })
+    zoomThemes.set(zoom, theme)
+  }
+  return theme
+}
+
 const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
-  { content, onChange, onScrollLine, isDark },
+  { content, onChange, onScrollLine, isDark, zoom },
   ref
 ) {
   const cmRef = useRef<ReactCodeMirrorRef>(null)
-  const handleChange = useCallback((val: string) => onChange(val), [onChange])
+  const syncingRef = useRef(false)
+  const handleChange = useCallback((val: string) => { if (!syncingRef.current) onChange(val) }, [onChange])
+
+  // Content that changed outside the editor (reloaded file): apply only the part that differs.
+  // @uiw/react-codemirror would replace the whole document, losing the scroll and cursor position.
+  useLayoutEffect(() => {
+    const view = cmRef.current?.view
+    if (!view) return
+    const old = view.state.doc.toString()
+    if (old === content) return
+    const shorter = Math.min(old.length, content.length)
+    let start = 0
+    while (start < shorter && old[start] === content[start]) start++
+    let same = 0 // length of the common ending
+    while (same < shorter - start && old[old.length - 1 - same] === content[content.length - 1 - same]) same++
+    syncingRef.current = true
+    try {
+      view.dispatch({
+        changes: { from: start, to: old.length - same, insert: content.slice(start, content.length - same) }
+      })
+    } finally {
+      syncingRef.current = false
+    }
+  }, [content])
 
   // preview → editor: scroll CodeMirror to a specific line
   useImperativeHandle(ref, () => ({
@@ -52,6 +91,9 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
       view.dispatch({
         effects: EditorView.scrollIntoView(pos, { y: 'start' })
       })
+    },
+    openFind() {
+      if (cmRef.current?.view) openSearchPanel(cmRef.current.view)
     }
   }))
 
@@ -71,18 +113,22 @@ const Editor = forwardRef<EditorHandle, EditorProps>(function Editor(
     ]
   }, [onScrollLine])
 
+  // stable array: a new one would make CodeMirror reconfigure itself on every render
+  const extensions = useMemo(() => [
+    markdown({ base: markdownLanguage, codeLanguages: languages }),
+    zoomTheme(zoom), // before the base theme so that it takes precedence
+    isDark ? darkTheme : lightTheme,
+    EditorView.lineWrapping,
+    ...scrollExtension
+  ], [zoom, isDark, scrollExtension])
+
   return (
     <div className="h-full overflow-hidden">
       <CodeMirror
         ref={cmRef}
         value={content}
         height="100%"
-        extensions={[
-          markdown({ base: markdownLanguage, codeLanguages: languages }),
-          isDark ? darkTheme : lightTheme,
-          EditorView.lineWrapping,
-          ...scrollExtension
-        ]}
+        extensions={extensions}
         theme={isDark ? oneDark : 'light'}
         onChange={handleChange}
         style={{ height: '100%' }}

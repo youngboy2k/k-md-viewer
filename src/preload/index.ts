@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import type { ConfirmOptions, SaveFileRequest, SaveFileResult, TextFile } from './index.d'
+import type { ConfirmOptions, MenuItem, SaveFileRequest, SaveFileResult, SearchResult, TextFile } from './index.d'
 
 const api = {
   /** Shows the open dialog and returns the chosen path */
@@ -18,14 +18,31 @@ const api = {
   readFile: (filePath: string): Promise<TextFile> =>
     ipcRenderer.invoke('file:read', filePath),
 
+  /** Modification times of files; null = not accessible */
+  getMtimes: (paths: string[]): Promise<(number | null)[]> => ipcRenderer.invoke('file:mtimes', paths),
+
+  /** Searches all documents below a folder. A new search cancels the previous one. */
+  searchFolder: (folder: string, query: string): Promise<SearchResult> =>
+    ipcRenderer.invoke('folder:search', folder, query),
+
   confirm: (opts: ConfirmOptions): Promise<number> =>
     ipcRenderer.invoke('dialog:confirm', opts),
+
+  /** Shows a context menu at the mouse position. Returns the clicked index, or null if dismissed. */
+  popupMenu: (items: MenuItem[]): Promise<number | null> => ipcRenderer.invoke('menu:popup', items),
 
   /** Reads folder entries without a dialog (used to restore the sidebar from session) */
   readFolder: (folderPath: string): Promise<{
     folderPath: string
     entries: { name: string; fullPath: string; isDirectory: boolean }[]
   } | null> => ipcRenderer.invoke('folder:read', folderPath),
+
+  /** Opens the system print dialog; resolves when done or canceled */
+  print: (): Promise<void> => ipcRenderer.invoke('app:print'),
+
+  /** Asks for a location and saves the page as PDF. Returns null if canceled. */
+  exportPdf: (defaultPath: string): Promise<string | null> =>
+    ipcRenderer.invoke('app:exportPdf', defaultPath),
 
   getVersion: (): Promise<string> =>
     ipcRenderer.invoke('app:getVersion'),

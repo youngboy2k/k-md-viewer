@@ -21,6 +21,8 @@ export interface SessionData {
   showSidebar: boolean
   sidebarWidth: number
   folderPath: string | null
+  showOutline?: boolean    // absent in older sessions
+  zoom?: number            // percent (absent in older sessions)
 }
 
 /** Returns false if the session could not be stored (e.g. quota exceeded) */

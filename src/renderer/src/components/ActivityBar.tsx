@@ -1,5 +1,5 @@
 import React from 'react'
-import { IcExplorer, IcFile, IcFolder, IcSave, IcSaveAs, IcEye, IcColumns, IcEdit, IcSun, IcMoon, IcInfo } from './Icons'
+import { IcExplorer, IcFile, IcFolder, IcSave, IcSaveAs, IcEye, IcColumns, IcEdit, IcSun, IcMoon, IcInfo, IcPrint, IcPdf, IcOutline, IcRecent } from './Icons'
 import { useI18n, LANGUAGES } from '../i18n'
 import type { ViewMode } from '../types'
 
@@ -10,6 +10,11 @@ interface ActivityBarProps {
   onOpenFolder: () => void
   onSave: () => void
   onSaveAs: () => void
+  onOpenRecent: () => void
+  showOutline: boolean
+  onToggleOutline: () => void
+  onPrint: () => void
+  onExportPdf: () => void
   showSidebar: boolean
   onToggleSidebar: () => void
   isDirty: boolean
@@ -39,6 +44,7 @@ function AbtBtn({ onClick, title, active = false, dirty = false, children }: Abt
         position: 'relative',
         width: 48,
         height: 48,
+        minHeight: 30, // shrinks so that all buttons fit in a small window
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -47,7 +53,7 @@ function AbtBtn({ onClick, title, active = false, dirty = false, children }: Abt
         borderLeft: active ? '2px solid var(--vsc-accent)' : '2px solid transparent',
         color: active || hovered ? 'var(--vsc-icon)' : 'var(--vsc-icon-inactive)',
         cursor: 'pointer',
-        flexShrink: 0,
+        flexShrink: 1,
         transition: 'color 0.1s',
       }}
     >
@@ -91,6 +97,11 @@ export default function ActivityBar({
   onOpenFolder,
   onSave,
   onSaveAs,
+  onOpenRecent,
+  showOutline,
+  onToggleOutline,
+  onPrint,
+  onExportPdf,
   showSidebar,
   onToggleSidebar,
   isDirty,
@@ -131,6 +142,11 @@ export default function ActivityBar({
         <IcFolder size={20} />
       </AbtBtn>
 
+      {/* recent files */}
+      <AbtBtn onClick={onOpenRecent} title={t.nav.recent}>
+        <IcRecent size={20} />
+      </AbtBtn>
+
       {/* save */}
       <AbtBtn onClick={onSave} title={t.toolbar.tooltipSave} dirty={isDirty}>
         <IcSave size={20} />
@@ -139,6 +155,16 @@ export default function ActivityBar({
       {/* save as */}
       <AbtBtn onClick={onSaveAs} title={t.toolbar.tooltipSaveAs}>
         <IcSaveAs size={20} />
+      </AbtBtn>
+
+      {/* print */}
+      <AbtBtn onClick={onPrint} title={t.toolbar.tooltipPrint}>
+        <IcPrint size={20} />
+      </AbtBtn>
+
+      {/* save as PDF */}
+      <AbtBtn onClick={onExportPdf} title={t.toolbar.tooltipPdf}>
+        <IcPdf size={20} />
       </AbtBtn>
 
       <Separator />
@@ -166,6 +192,11 @@ export default function ActivityBar({
         active={viewMode === 'editor'}
       >
         <IcEdit size={20} />
+      </AbtBtn>
+
+      {/* outline */}
+      <AbtBtn onClick={onToggleOutline} title={`${t.nav.outline} (Ctrl+Shift+O)`} active={showOutline}>
+        <IcOutline size={20} />
       </AbtBtn>
 
       {/* spacer */}

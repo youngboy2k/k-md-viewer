@@ -6,9 +6,16 @@ interface StatusBarProps {
   filePath: string | null
   isDirty: boolean
   viewMode: ViewMode
+  /** Zoom level in percent */
+  zoom: number
+  onZoomIn: () => void
+  onZoomOut: () => void
+  onZoomReset: () => void
 }
 
-export default function StatusBar({ filePath, isDirty, viewMode }: StatusBarProps): React.JSX.Element {
+export default function StatusBar({
+  filePath, isDirty, viewMode, zoom, onZoomIn, onZoomOut, onZoomReset,
+}: StatusBarProps): React.JSX.Element {
   const { t } = useI18n()
 
   const fileName = filePath ? filePath.split(/[\\/]/).pop() ?? '' : ''
@@ -73,6 +80,13 @@ export default function StatusBar({ filePath, isDirty, viewMode }: StatusBarProp
         ) : (
           <span style={{ opacity: 0.6 }}>{t.toolbar.noFile}</span>
         )}
+      </div>
+
+      {/* right: zoom */}
+      <div className="flex items-center" style={{ flexShrink: 0, paddingLeft: 12 }}>
+        <button onClick={onZoomOut} title={t.toolbar.tooltipZoomOut} style={{ width: 20 }}>−</button>
+        <button onClick={onZoomReset} title={t.toolbar.tooltipZoomReset} style={{ width: 40 }}>{zoom}%</button>
+        <button onClick={onZoomIn} title={t.toolbar.tooltipZoomIn} style={{ width: 20 }}>+</button>
       </div>
 
       {/* right: view mode */}
