@@ -77,6 +77,7 @@ const ru: Locale = {
     recentClear: 'Очистить список',
     back: 'Назад',
     forward: 'Вперёд',
+    licenses: 'Показать тексты лицензий',
   },
   tabs: {
     newTab: 'Новая вкладка (Ctrl+T)',

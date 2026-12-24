@@ -77,6 +77,7 @@ const de: Locale = {
     recentClear: 'Liste leeren',
     back: 'Zurück',
     forward: 'Vorwärts',
+    licenses: 'Lizenztexte anzeigen',
   },
   tabs: {
     newTab: 'Neuer Tab (Ctrl+T)',

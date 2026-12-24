@@ -77,6 +77,7 @@ const zh: Locale = {
     recentClear: '清除列表',
     back: '后退',
     forward: '前进',
+    licenses: '查看许可证全文',
   },
   tabs: {
     newTab: '新建标签页 (Ctrl+T)',

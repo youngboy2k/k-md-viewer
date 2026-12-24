@@ -47,6 +47,10 @@ const api = {
   getVersion: (): Promise<string> =>
     ipcRenderer.invoke('app:getVersion'),
 
+  /** License texts of all software contained in the app */
+  getLicenses: (): Promise<string> =>
+    ipcRenderer.invoke('app:getLicenses'),
+
   /** Returns the file path passed via file association on startup (consumed once) */
   getInitialFile: (): Promise<string | null> =>
     ipcRenderer.invoke('app:getInitialFile'),

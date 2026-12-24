@@ -1,7 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain, dialog, Menu, nativeImage } from 'electron'
-import { join, extname, resolve } from 'path'
+import { dirname, join, extname, resolve } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { readFileSync, readdirSync, statSync, writeFileSync } from 'fs'
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'fs'
 import { spawnSync } from 'child_process'
 import { stat } from 'fs/promises'
 import { searchFolder } from './folderSearch'
@@ -181,6 +181,21 @@ if (!gotLock) {
 
     // IPC: app version
     ipcMain.handle('app:getVersion', () => app.getVersion())
+
+    // IPC: license texts of everything the app contains (written by the build, absent in dev mode)
+    ipcMain.handle('app:getLicenses', () => {
+      const appFolder = dirname(process.execPath)
+      const electronLicense = join(appFolder, 'LICENSE.electron.txt')
+      const line = '-'.repeat(80)
+      return [
+        ...['main', 'preload', 'renderer'].map((part) => join(__dirname, '..', part, 'THIRD_PARTY_LICENSES.txt')),
+        electronLicense
+      ]
+        .filter((file) => existsSync(file))
+        .map((file) => (file === electronLicense ? 'Electron\n\n' : '') + readFileSync(file, 'utf-8').trim())
+        .concat(`Chromium, FFmpeg and other parts of Electron\n\n${join(appFolder, 'LICENSES.chromium.html')}`)
+        .join(`\n\n${line}\n\n`)
+    })
 
     // IPC: register .md / .markdown file association (Windows only)
     ipcMain.handle('app:registerFileAssociation', () => registerFileAssociation())

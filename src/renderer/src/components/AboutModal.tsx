@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { useI18n } from '../i18n'
 import { IcClose } from './Icons'
 
 const IS_WINDOWS = window.electron.process.platform === 'win32'
@@ -19,8 +20,8 @@ const LIBS: LibEntry[] = [
   { name: 'CodeMirror',             version: '6',  license: 'MIT' },
   { name: '@uiw/react-codemirror',  version: '4',  license: 'MIT' },
   { name: 'markdown-it',            version: '14', license: 'MIT' },
-  { name: 'markdown-it-anchor',     version: '9',  license: 'MIT' },
-  { name: 'markdown-it-task-lists', version: '2',  license: 'MIT' },
+  { name: 'markdown-it-anchor',     version: '9',  license: 'Unlicense' },
+  { name: 'markdown-it-task-lists', version: '2',  license: 'ISC' },
   { name: 'markdown-it-footnote',   version: '4',  license: 'MIT' },
   { name: 'markdown-it-emoji',      version: '3',  license: 'MIT' },
   { name: 'markdown-it-katex',      version: '1',  license: 'MIT' },
@@ -39,7 +40,9 @@ interface Props {
 type AssocState = 'idle' | 'ok' | 'fail'
 
 export default function AboutModal({ onClose }: Props): React.JSX.Element {
+  const { t } = useI18n()
   const [version, setVersion] = useState('...')
+  const [licenses, setLicenses] = useState<string | null>(null) // full texts, while shown
   const [assocState, setAssocState] = useState<AssocState>('idle')
 
   const handleRegisterAssoc = async (): Promise<void> => {
@@ -52,12 +55,16 @@ export default function AboutModal({ onClose }: Props): React.JSX.Element {
     window.api.getVersion().then(setVersion)
   }, [])
 
-  // close on Escape
+  // Escape leaves the license texts first, then closes
   useEffect(() => {
-    const handler = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose() }
+    const handler = (e: KeyboardEvent): void => { 
+      if (e.key !== 'Escape') return
+      if (licenses !== null) setLicenses(null)
+      else onClose()
+    }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [onClose])
+  }, [onClose, licenses])
 
   return (
     <div
@@ -78,7 +85,8 @@ export default function AboutModal({ onClose }: Props): React.JSX.Element {
           background: 'var(--vsc-sidebar)',
           border: '1px solid var(--vsc-border)',
           borderRadius: 6,
-          width: 440,
+          width: licenses === null ? 440 : 720,
+          maxWidth: '92vw',
           maxHeight: '80vh',
           display: 'flex',
           flexDirection: 'column',
@@ -138,8 +146,44 @@ export default function AboutModal({ onClose }: Props): React.JSX.Element {
           </button>
         </div>
 
+        {licenses !== null && (
+          <>
+            <div style={{ padding: '10px 16px', borderBottom: '1px solid var(--vsc-border)', flexShrink: 0 }}>
+              <button onClick={() => setLicenses(null)} style={{
+                fontSize: 11,
+                padding: '3px 10px',
+                borderRadius: 4,
+                border: '1px solid var(--vsc-border)',
+                background: 'transparent',
+                color: 'var(--vsc-text)',
+                cursor: 'pointer',
+              }}>
+                ← {t.nav.back}
+              </button>
+            </div>
+            <pre
+              className="license-texts"
+              tabIndex={0}
+              style={{
+                overflow: 'auto',
+                margin: 0,
+                padding: '14px 16px 18px',
+                fontSize: 11,
+                lineHeight: 1.5,
+                color: 'var(--vsc-text)',
+                fontFamily: 'var(--font-mono)',
+                whiteSpace: 'pre-wrap',
+                overflowWrap: 'anywhere',
+                userSelect: 'text',
+              }}
+            >
+              {licenses}
+            </pre>
+          </>
+        )}
+
         {/* body */}
-        <div style={{ overflowY: 'auto', padding: '14px 16px 18px' }}>
+        <div style={{ overflowY: 'auto', padding: '14px 16px 18px', display: licenses === null ? 'block' : 'none' }}>
           <p style={{ fontSize: 12, color: 'var(--vsc-text-muted)', marginBottom: 14, lineHeight: 1.6 }}>
             A markdown viewer/editor for multilingual documents.
           </p>
@@ -217,9 +261,26 @@ export default function AboutModal({ onClose }: Props): React.JSX.Element {
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
               marginBottom: 8,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
             }}
           >
             Open Source Libraries
+            <button
+              onClick={() => window.api.getLicenses().then(setLicenses)}
+              style={{
+                fontSize: 11,
+                padding: '3px 10px',
+                borderRadius: 4,
+                border: '1px solid var(--vsc-border)',
+                background: 'transparent',
+                color: 'var(--vsc-text)',
+                cursor: 'pointer',
+              }}
+            >
+              {t.nav.licenses}
+            </button>
           </div>
 
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>

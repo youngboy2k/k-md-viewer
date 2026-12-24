@@ -75,6 +75,7 @@ export interface Locale {
     recentClear: string
     back: string
     forward: string
+    licenses: string
   }
   tabs: {
     newTab: string
@@ -163,6 +164,7 @@ const ko: Locale = {
     recentClear: '목록 지우기',
     back: '뒤로',
     forward: '앞으로',
+    licenses: '라이선스 전문 보기',
   },
   tabs: {
     newTab: '새 탭 (Ctrl+T)',

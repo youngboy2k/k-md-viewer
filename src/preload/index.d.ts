@@ -70,6 +70,7 @@ declare global {
       print: () => Promise<void>
       exportPdf: (defaultPath: string) => Promise<string | null>
       getVersion: () => Promise<string>
+      getLicenses: () => Promise<string>
       getInitialFile: () => Promise<string | null>
       registerFileAssociation: () => Promise<boolean>
       imageToDataUrl: (filePath: string) => Promise<string | null>

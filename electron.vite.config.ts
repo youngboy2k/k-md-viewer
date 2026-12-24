@@ -36,23 +36,34 @@ const dropLegacyFontsPlugin: Plugin = {
   }
 }
 
-/** Writes the license texts of all bundled packages, which their licenses require us to ship */
-function licensesPlugin(): Plugin {
+// Packages published without their license file; the text comes from their repository
+const MISSING_LICENSES: Record<string, string> = {
+  '@uiw/react-codemirror': 'build/licenses/uiw.txt',
+  '@uiw/codemirror-extensions-basic-setup': 'build/licenses/uiw.txt'
+}
+
+/**
+ * Writes the license texts of all bundled packages, which their licenses require us to ship.
+ * `extra` lists packages that end up in the output without being imported.
+ */
+function licensesPlugin(extra: string[] = []): Plugin {
   return {
     name: 'third-party-licenses',
     apply: 'build',
     generateBundle() {
-      const folders = new Set<string>()
+      const folders = new Set(extra.map((name) => resolve('node_modules', name)))
       for (const id of this.getModuleIds()) {
         const match = /^\0?(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/?]+)[\\/]/.exec(id)
-        if (match) folders.add(match[1])
+        if (match) folders.add(resolve(match[1]))
       }
       const notices = [...folders].filter((folder) => existsSync(join(folder, 'package.json'))).map((folder) => {
         const { name, version, license } = JSON.parse(readFileSync(join(folder, 'package.json'), 'utf-8'))
         const texts = readdirSync(folder)
-          .filter((file) => /^(licen[sc]e|notice|copying)/i.test(file))
+          .filter((file) => /^(un)?licen[sc]e|^copying|notices?(\.|$)/i.test(file))
           .map((file) => readFileSync(join(folder, file), 'utf-8').trim())
-        return `${name} ${version} (${license})\n\n${texts.join('\n\n') || 'No license file in the package.'}`
+        if (MISSING_LICENSES[name]) texts.push(readFileSync(MISSING_LICENSES[name], 'utf-8').trim())
+        if (!texts.length) this.error(`No license text found for ${name}; add it to MISSING_LICENSES`)
+        return `${name} ${version} (${license})\n\n${texts.join('\n\n')}`
       })
       this.emitFile({
         type: 'asset',
@@ -79,6 +90,6 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src')
       }
     },
-    plugins: [react(), cspPlugin, dropLegacyFontsPlugin, licensesPlugin()]
+    plugins: [react(), cspPlugin, dropLegacyFontsPlugin, licensesPlugin(['tailwindcss'])]
   }
 })

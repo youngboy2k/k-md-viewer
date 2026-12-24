@@ -77,6 +77,7 @@ const es: Locale = {
     recentClear: 'Borrar la lista',
     back: 'Atrás',
     forward: 'Adelante',
+    licenses: 'Ver textos de las licencias',
   },
   tabs: {
     newTab: 'Nueva pestaña (Ctrl+T)',

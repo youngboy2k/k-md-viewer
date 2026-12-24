@@ -77,6 +77,7 @@ const ja: Locale = {
     recentClear: '一覧を消去',
     back: '戻る',
     forward: '進む',
+    licenses: 'ライセンス全文を表示',
   },
   tabs: {
     newTab: '新しいタブ (Ctrl+T)',

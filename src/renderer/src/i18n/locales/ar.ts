@@ -77,6 +77,7 @@ const ar: Locale = {
     recentClear: 'مسح القائمة',
     back: 'رجوع',
     forward: 'تقدم',
+    licenses: 'عرض نصوص التراخيص',
   },
   tabs: {
     newTab: 'علامة تبويب جديدة (Ctrl+T)',
