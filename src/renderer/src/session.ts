@@ -7,6 +7,7 @@ export interface SessionTab {
   filePath: string | null  // null means an unsaved new document
   content: string          // current text including unsaved edits
   isDirty: boolean         // true when there are unsaved changes
+  mtimeMs?: number | null  // file mtime the content is based on (absent in older sessions)
 }
 
 export interface SessionData {
@@ -22,11 +23,13 @@ export interface SessionData {
   folderPath: string | null
 }
 
-export function saveSession(data: Omit<SessionData, 'version'>): void {
+/** Returns false if the session could not be stored (e.g. quota exceeded) */
+export function saveSession(data: Omit<SessionData, 'version'>): boolean {
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify({ ...data, version: SESSION_VERSION }))
+    return true
   } catch {
-    // quota exceeded or similar — ignore
+    return false
   }
 }
 

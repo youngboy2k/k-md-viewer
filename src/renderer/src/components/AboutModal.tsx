@@ -22,6 +22,8 @@ const LIBS: LibEntry[] = [
   { name: 'markdown-it-anchor',     version: '9',  license: 'MIT' },
   { name: 'markdown-it-task-lists', version: '2',  license: 'MIT' },
   { name: 'highlight.js',           version: '11', license: 'BSD-3-Clause' },
+  { name: 'DOMPurify',              version: '3',  license: 'MPL-2.0 OR Apache-2.0' },
+  { name: 'iconv-lite',             version: '0.6', license: 'MIT' },
   { name: '@electron-toolkit',      version: '3',  license: 'MIT' },
 ]
 

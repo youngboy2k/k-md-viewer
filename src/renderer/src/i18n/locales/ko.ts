@@ -35,6 +35,18 @@ export interface Locale {
     save: string
     dontSave: string
     cancel: string
+    ok: string
+    overwrite: string
+    reload: string
+    closeAnyway: string
+    errorTitle: string
+    openFailed: (name: string) => string
+    saveFailed: (name: string) => string
+    unsupportedEncoding: string
+    conflictTitle: string
+    conflictMessage: (name: string) => string
+    convertedToUtf8: (name: string) => string
+    sessionLost: string
   }
   code: {
     copy: string
@@ -84,6 +96,18 @@ const ko: Locale = {
     save: '저장',
     dontSave: '저장 안 함',
     cancel: '취소',
+    ok: '확인',
+    overwrite: '덮어쓰기',
+    reload: '내 변경 버리고 다시 읽기',
+    closeAnyway: '그래도 닫기',
+    errorTitle: '오류',
+    openFailed: (name) => `"${name}"을(를) 열 수 없습니다.`,
+    saveFailed: (name) => `"${name}"을(를) 저장하지 못했습니다.`,
+    unsupportedEncoding: '지원하지 않는 문자 인코딩이거나 텍스트 파일이 아닙니다.',
+    conflictTitle: '파일이 변경됨',
+    conflictMessage: (name) => `"${name}"이(가) 다른 프로그램에서 변경되었습니다.`,
+    convertedToUtf8: (name) => `"${name}"에 CP949로 표현할 수 없는 문자가 있어 UTF-8로 저장했습니다.`,
+    sessionLost: '작업 내용을 임시 보관하지 못했습니다. 지금 닫으면 저장하지 않은 변경사항이 사라집니다.',
   },
   code: {
     copy: '복사',

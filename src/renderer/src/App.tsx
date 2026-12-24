@@ -9,6 +9,7 @@ import AboutModal from './components/AboutModal'
 import { useI18n } from './i18n'
 import { Tab, ViewMode, createTab, isEmptyTab } from './types'
 import { loadSession, saveSession } from './session'
+import type { TextFile } from '../../preload/index.d'
 
 type DragTarget = 'sidebar' | 'split' | null
 
@@ -54,6 +55,30 @@ export default function App(): React.JSX.Element {
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]
   const { content, filePath, isDirty } = activeTab
 
+  // latest state for async handlers, which would otherwise see the values from when they started
+  const tabsRef = useRef(tabs)
+  tabsRef.current = tabs
+  const activeTabIdRef = useRef(activeTabId)
+  activeTabIdRef.current = activeTabId
+
+  const tabName = useCallback(
+    (tab: Tab): string => tab.filePath?.split(/[\\/]/).pop() ?? t.tabs.newDocument,
+    [t]
+  )
+
+  const showError = useCallback(async (message: string, error: unknown) => {
+    const raw = error instanceof Error ? error.message : String(error)
+    await window.api.confirm({
+      type: 'error',
+      title: t.dialog.errorTitle,
+      message,
+      detail: raw.includes('UNSUPPORTED_ENCODING')
+        ? t.dialog.unsupportedEncoding
+        : raw.replace(/^Error invoking remote method '[^']*': /, ''),
+      buttons: [t.dialog.ok],
+    })
+  }, [t])
+
   // merges a partial update into a tab
   const patchTab = useCallback((id: string, patch: Partial<Tab>) => {
     setTabs((prev) => prev.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)))
@@ -61,21 +86,96 @@ export default function App(): React.JSX.Element {
 
   // open a file: switch to existing tab, reuse empty tab, or open a new one
   const openOrSwitchTab = useCallback(
-    (fp: string, fileContent: string) => {
-      const existing = tabs.find((tab) => tab.filePath === fp)
-      if (existing) { setActiveTabId(existing.id); return }
-      if (isEmptyTab(activeTab)) {
-        patchTab(activeTabId, { filePath: fp, content: fileContent, isDirty: false }); return
+    ({ filePath: fp, content: fileContent, mtimeMs }: TextFile) => {
+      const current = tabsRef.current
+      const existing = current.find((tab) => tab.filePath === fp)
+      if (existing) {
+        // refresh from disk unless there are edits; those are checked for conflicts on save
+        if (!existing.isDirty) patchTab(existing.id, { content: fileContent, mtimeMs })
+        setActiveTabId(existing.id)
+        return
       }
-      const newTab = createTab(fileContent, fp)
+      const active = current.find((tab) => tab.id === activeTabIdRef.current)
+      if (active && isEmptyTab(active)) {
+        patchTab(active.id, { filePath: fp, content: fileContent, isDirty: false, mtimeMs })
+        return
+      }
+      const newTab = createTab(fileContent, fp, false, mtimeMs)
       setTabs((prev) => [...prev, newTab])
       setActiveTabId(newTab.id)
     },
-    [tabs, activeTab, activeTabId, patchTab]
+    [patchTab]
   )
 
-  const openOrSwitchTabRef = useRef(openOrSwitchTab)
-  useEffect(() => { openOrSwitchTabRef.current = openOrSwitchTab }, [openOrSwitchTab])
+  // heading to scroll to once the linked document is shown
+  const [pendingAnchor, setPendingAnchor] = useState<{ filePath: string; anchor: string } | null>(null)
+  const clearPendingAnchor = useCallback(() => setPendingAnchor(null), [])
+
+  const openPath = useCallback(async (fp: string, anchor?: string) => {
+    try {
+      const file = await window.api.readFile(fp)
+      openOrSwitchTab(file)
+      setPendingAnchor(anchor ? { filePath: file.filePath, anchor } : null)
+    } catch (e) {
+      await showError(t.dialog.openFailed(fp.split(/[\\/]/).pop() ?? fp), e)
+    }
+  }, [openOrSwitchTab, showError, t])
+
+  const openPathRef = useRef(openPath)
+  useEffect(() => { openPathRef.current = openPath }, [openPath])
+
+  // saves a tab; returns true only if its content was written
+  const savingTabs = useRef(new Set<string>())
+  const saveTab = useCallback(async (id: string, saveAs = false): Promise<boolean> => {
+    const tab = tabsRef.current.find((item) => item.id === id)
+    if (!tab || savingTabs.current.has(id)) return false
+    savingTabs.current.add(id)
+    try {
+      const request = {
+        filePath: saveAs ? null : tab.filePath,
+        sourcePath: tab.filePath,
+        content: tab.content,
+        expectedMtime: tab.mtimeMs,
+      }
+      let result = await window.api.saveFile({ ...request, force: false })
+      if (result.status === 'conflict') {
+        const choice = await window.api.confirm({
+          type: 'warning',
+          title: t.dialog.conflictTitle,
+          message: t.dialog.conflictMessage(tabName(tab)),
+          buttons: [t.dialog.overwrite, t.dialog.reload, t.dialog.cancel],
+          defaultId: 2,
+        })
+        if (choice === 1) {
+          const file = await window.api.readFile(tab.filePath!)
+          patchTab(id, { content: file.content, mtimeMs: file.mtimeMs, isDirty: false })
+        }
+        if (choice !== 0) return false
+        result = await window.api.saveFile({ ...request, force: true })
+      }
+      if (result.status !== 'saved') return false
+
+      const { filePath: savedPath, mtimeMs, convertedToUtf8 } = result
+      setTabs((prev) => prev.map((item) => item.id === id
+        // still dirty if something was typed while saving
+        ? { ...item, filePath: savedPath, mtimeMs, isDirty: item.content !== tab.content }
+        : item))
+      if (convertedToUtf8) {
+        await window.api.confirm({
+          type: 'info',
+          title: t.dialog.save,
+          message: t.dialog.convertedToUtf8(savedPath.split(/[\\/]/).pop() ?? savedPath),
+          buttons: [t.dialog.ok],
+        })
+      }
+      return true
+    } catch (e) {
+      await showError(t.dialog.saveFailed(tabName(tab)), e)
+      return false
+    } finally {
+      savingTabs.current.delete(id)
+    }
+  }, [patchTab, showError, tabName, t])
 
   // tab operations
   const handleNewTab = useCallback(() => {
@@ -86,70 +186,55 @@ export default function App(): React.JSX.Element {
 
   const handleCloseTab = useCallback(
     async (id: string) => {
-      const tab = tabs.find((tab) => tab.id === id)
+      const tab = tabsRef.current.find((item) => item.id === id)
       if (!tab) return
 
       if (tab.isDirty) {
-        const name = tab.filePath?.split(/[\\/]/).pop() ?? t.toolbar.noFile
         const res = await window.api.confirm({
           title: t.dialog.unsavedTitle,
-          message: t.dialog.unsavedMessage(name),
+          message: t.dialog.unsavedMessage(tabName(tab)),
           buttons: [t.dialog.save, t.dialog.dontSave, t.dialog.cancel],
         })
         if (res === 2) return
         if (res === 0) {
-          const saved = await window.api.saveFile(tab.filePath ?? '', tab.content)
-          if (!saved) return
+          if (!(await saveTab(id))) return
+          // typed while saving: keep the tab open
+          if (tabsRef.current.find((item) => item.id === id)?.content !== tab.content) return
         }
       }
 
-      setTabs((prev) => {
-        const idx = prev.findIndex((tab) => tab.id === id)
-        const next = prev.filter((tab) => tab.id !== id)
-        if (next.length === 0) {
-          const fresh = createTab()
-          setActiveTabId(fresh.id)
-          return [fresh]
-        }
-        if (id === activeTabId) setActiveTabId(next[Math.max(0, idx - 1)].id)
-        return next
-      })
+      const current = tabsRef.current
+      const idx = current.findIndex((item) => item.id === id)
+      if (idx < 0) return
+      const next = current.filter((item) => item.id !== id)
+      if (next.length === 0) next.push(createTab())
+      if (id === activeTabIdRef.current) setActiveTabId(next[Math.max(0, idx - 1)].id)
+      setTabs(next)
     },
-    [tabs, activeTabId, t]
+    [saveTab, tabName, t]
   )
 
   // file and folder handlers
   const handleOpenFile = useCallback(async () => {
-    const result = await window.api.openFile()
-    if (result) openOrSwitchTab(result.filePath, result.content)
-  }, [openOrSwitchTab])
+    const fp = await window.api.openFile()
+    if (fp) await openPath(fp)
+  }, [openPath])
 
   const handleOpenFolder = useCallback(async () => {
-    const result = await window.api.openFolder()
-    if (result) {
-      setFolderPath(result.folderPath)
-      setFolderEntries(result.entries)
-      setShowSidebar(true)
+    try {
+      const result = await window.api.openFolder()
+      if (result) {
+        setFolderPath(result.folderPath)
+        setFolderEntries(result.entries)
+        setShowSidebar(true)
+      }
+    } catch (e) {
+      await showError(t.dialog.openFailed(t.toolbar.folder), e)
     }
-  }, [])
+  }, [showError, t])
 
-  const handleSave = useCallback(async () => {
-    const saved = await window.api.saveFile(activeTab.filePath ?? '', activeTab.content)
-    if (saved) patchTab(activeTabId, { filePath: saved, isDirty: false })
-  }, [activeTab, activeTabId, patchTab])
-
-  const handleSaveAs = useCallback(async () => {
-    const saved = await window.api.saveFile('', activeTab.content)
-    if (saved) patchTab(activeTabId, { filePath: saved, isDirty: false })
-  }, [activeTab, activeTabId, patchTab])
-
-  const handleFileClick = useCallback(
-    async (fp: string) => {
-      const result = await window.api.readFile(fp)
-      openOrSwitchTab(result.filePath, result.content)
-    },
-    [openOrSwitchTab]
-  )
+  const handleSave = useCallback(() => saveTab(activeTabId), [saveTab, activeTabId])
+  const handleSaveAs = useCallback(() => saveTab(activeTabId, true), [saveTab, activeTabId])
 
   const handleContentChange = useCallback(
     (val: string) => { patchTab(activeTabId, { content: val, isDirty: true }) },
@@ -171,18 +256,32 @@ export default function App(): React.JSX.Element {
   }, [handleOpenFile, handleSave, handleSaveAs, handleNewTab, handleCloseTab, activeTabId])
 
   // startup: restore session tabs and handle file association
+  const initStarted = useRef(false)
+  const [ready, setReady] = useState(false) // the session is not written until it has been restored
   useEffect(() => {
+    if (initStarted.current) return // StrictMode runs effects twice in dev
+    initStarted.current = true
+
     async function init(): Promise<void> {
       // 1. check if launched via file association
       const initialFilePath = await window.api.getInitialFile()
 
-      // 2. restore tabs from session — use saved content as-is (no disk re-read)
-      //    restores both new (unsaved) documents and in-progress edits
+      // 2. restore tabs from session — unsaved work keeps the saved content,
+      //    unmodified files are re-read because they may have changed on disk
       let restoredTabs: Tab[] = []
       if (_session && _session.tabs.length > 0) {
-        restoredTabs = _session.tabs.map((st) =>
-          createTab(st.content, st.filePath, st.isDirty)
-        )
+        restoredTabs = await Promise.all(_session.tabs.map(async (st) => {
+          if (st.filePath && !st.isDirty) {
+            try {
+              const file = await window.api.readFile(st.filePath)
+              return createTab(file.content, file.filePath, false, file.mtimeMs)
+            } catch {
+              // file gone or unreadable: the session holds the only copy, so treat it as unsaved
+              return createTab(st.content, st.filePath, true, st.mtimeMs ?? null)
+            }
+          }
+          return createTab(st.content, st.filePath, st.isDirty, st.mtimeMs ?? null)
+        }))
       }
 
       // 3. restore folder entries for the sidebar
@@ -198,8 +297,10 @@ export default function App(): React.JSX.Element {
       if (initialFilePath) {
         try {
           const r = await window.api.readFile(initialFilePath)
-          initialTab = createTab(r.content, r.filePath)
-        } catch { /* read failed — ignore */ }
+          initialTab = createTab(r.content, r.filePath, false, r.mtimeMs)
+        } catch (e) {
+          void showError(t.dialog.openFailed(initialFilePath), e)
+        }
       }
 
       if (restoredTabs.length === 0 && !initialTab) return
@@ -226,39 +327,63 @@ export default function App(): React.JSX.Element {
         setActiveTabId(finalActiveId)
       }
     }
-    init()
+    init().finally(() => setReady(true))
   }, [])
 
   // handle file-open events while the app is already running
   useEffect(() => {
-    return window.api.onOpenFile((fp, fileContent) => {
-      openOrSwitchTabRef.current(fp, fileContent)
-    })
+    return window.api.onOpenFile((fp) => { openPathRef.current(fp) })
   }, [])
 
-  // save session to localStorage (500ms debounce)
+  // session: saved to localStorage 500ms after a change, and immediately when the window closes
+  const persistSession = (): boolean => saveSession({
+    // save all tabs including new documents — preserves content and isDirty
+    tabs: tabs.map((tab) => ({
+      filePath: tab.filePath,
+      content: tab.content,
+      isDirty: tab.isDirty,
+      mtimeMs: tab.mtimeMs,
+    })),
+    activeTabIndex: Math.max(0, tabs.findIndex((tab) => tab.id === activeTabId)),
+    viewMode,
+    splitRatio,
+    isDark,
+    showSidebar,
+    sidebarWidth,
+    folderPath,
+  })
+  const persistSessionRef = useRef(persistSession)
+  persistSessionRef.current = persistSession
+
   useEffect(() => {
-    clearTimeout(saveTimerRef.current)
-    saveTimerRef.current = window.setTimeout(() => {
-      const activeTabIndex = tabs.findIndex((tab) => tab.id === activeTabId)
-      saveSession({
-        // save all tabs including new documents — preserves content and isDirty
-        tabs: tabs.map((tab) => ({
-          filePath: tab.filePath,
-          content: tab.content,
-          isDirty: tab.isDirty,
-        })),
-        activeTabIndex: activeTabIndex >= 0 ? activeTabIndex : 0,
-        viewMode,
-        splitRatio,
-        isDark,
-        showSidebar,
-        sidebarWidth,
-        folderPath,
-      })
-    }, 500)
+    if (!ready) return
+    saveTimerRef.current = window.setTimeout(() => persistSessionRef.current(), 500)
     return () => clearTimeout(saveTimerRef.current)
-  }, [tabs, activeTabId, viewMode, splitRatio, isDark, showSidebar, sidebarWidth, folderPath])
+  }, [ready, tabs, activeTabId, viewMode, splitRatio, isDark, showSidebar, sidebarWidth, folderPath])
+
+  const closeConfirmed = useRef(false)
+  useEffect(() => {
+    if (!ready) return
+    const handler = (e: BeforeUnloadEvent): void => {
+      if (persistSessionRef.current() || closeConfirmed.current) return
+      if (!tabsRef.current.some((tab) => tab.isDirty)) return
+      // unsaved work could not be stored: hold the window open and ask
+      e.preventDefault()
+      void window.api.confirm({
+        type: 'warning',
+        title: t.dialog.unsavedTitle,
+        message: t.dialog.sessionLost,
+        buttons: [t.dialog.closeAnyway, t.dialog.cancel],
+        defaultId: 1,
+      }).then((choice) => {
+        if (choice !== 0) return
+        closeConfirmed.current = true
+        window.close()
+      })
+    }
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [ready, t])
 
   // scroll sync
   const clearSyncSource = (): void => {
@@ -299,10 +424,9 @@ export default function App(): React.JSX.Element {
       if (!file) return
       const droppedPath = (file as File & { path: string }).path
       if (!droppedPath || !/\.(md|markdown|txt)$/i.test(droppedPath)) return
-      const result = await window.api.readFile(droppedPath)
-      openOrSwitchTab(result.filePath, result.content)
+      await openPath(droppedPath)
     },
-    [openOrSwitchTab]
+    [openPath]
   )
 
   // sash (divider) drag
@@ -325,6 +449,8 @@ export default function App(): React.JSX.Element {
     dragTarget.current = null
     setSashDragging(null)
   }, [])
+
+  const anchor = pendingAnchor?.filePath === filePath ? pendingAnchor?.anchor : null
 
   // render
   return (
@@ -399,7 +525,7 @@ export default function App(): React.JSX.Element {
               entries={folderEntries}
               activeFile={filePath}
               width={sidebarWidth}
-              onFileClick={handleFileClick}
+              onFileClick={openPath}
               onOpenFolder={handleOpenFolder}
               onClose={() => setShowSidebar(false)}
             />
@@ -428,7 +554,7 @@ export default function App(): React.JSX.Element {
 
             {viewMode === 'preview' && (
               <div className="flex-1 overflow-hidden">
-                <Preview key={activeTabId} content={content} isDark={isDark} filePath={filePath} />
+                <Preview key={activeTabId} content={content} isDark={isDark} filePath={filePath} onOpenFile={openPath} anchor={anchor} onAnchorShown={clearPendingAnchor} />
               </div>
             )}
 
@@ -463,6 +589,9 @@ export default function App(): React.JSX.Element {
                     onScrollLine={handlePreviewScrollLine}
                     isDark={isDark}
                     filePath={filePath}
+                    onOpenFile={openPath}
+                    anchor={anchor}
+                    onAnchorShown={clearPendingAnchor}
                   />
                 </div>
               </>

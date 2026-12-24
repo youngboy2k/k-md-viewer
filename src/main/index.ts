@@ -1,17 +1,19 @@
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
-import { join, extname } from 'path'
+import { join, extname, resolve } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import { readFileSync, writeFileSync, readdirSync, statSync } from 'fs'
+import { readFileSync, readdirSync, statSync } from 'fs'
 import { spawnSync } from 'child_process'
+import { readTextFile, saveTextFile, type SaveRequest, type SaveResult } from './textFile'
 
-function getMimeType(filePath: string): string {
+/** Returns the image MIME type, or null if the file is not a known image type */
+function getImageMimeType(filePath: string): string | null {
   const ext = extname(filePath).toLowerCase()
   const types: Record<string, string> = {
     '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
     '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp',
     '.bmp': 'image/bmp', '.ico': 'image/x-icon',
   }
-  return types[ext] ?? 'application/octet-stream'
+  return types[ext] ?? null
 }
 
 const FILE_ASSOC_PROG_ID = 'KMdViewer.md'
@@ -25,7 +27,8 @@ function registerFileAssociation(): boolean {
       // so we register the app and then open Windows Settings for the user to confirm.
       const exe = process.execPath
       const reg = (key: string, ...args: string[]): void => {
-        spawnSync('reg', ['add', key, ...args, '/f'], { stdio: 'ignore' })
+        const result = spawnSync('reg', ['add', key, ...args, '/f'], { stdio: 'ignore' })
+        if (result.status !== 0) throw new Error(`reg add failed: ${key}`)
       }
       for (const ext of ['.md', '.markdown']) {
         reg(`HKCU\\Software\\Classes\\${ext}\\OpenWithProgids`, '/v', FILE_ASSOC_PROG_ID, '/d', '')
@@ -55,32 +58,31 @@ function getIconPath(): string {
 }
 
 function readDirEntries(folderPath: string): { name: string; fullPath: string; isDirectory: boolean }[] {
-  return readdirSync(folderPath).map((name) => {
-    const fullPath = join(folderPath, name)
-    return { name, fullPath, isDirectory: statSync(fullPath).isDirectory() }
+  return readdirSync(folderPath, { withFileTypes: true }).map((entry) => {
+    const fullPath = join(folderPath, entry.name)
+    let isDirectory = entry.isDirectory()
+    try {
+      isDirectory = statSync(fullPath).isDirectory() // follows links
+    } catch { /* locked system file or broken link — keep the entry's own type */ }
+    return { name: entry.name, fullPath, isDirectory }
   })
 }
 
 let mainWindow: BrowserWindow | null = null
 
+/** Opens a URL in the system browser/mail app; any other scheme is ignored */
+function openExternalUrl(url: string): void {
+  if (/^(https?|mailto):/i.test(url)) shell.openExternal(url)
+}
+
 /** Extracts a .md/.markdown/.txt file path from argv */
-function getArgFilePath(argv: string[]): string | null {
+function getArgFilePath(argv: string[], cwd: string): string | null {
   // dev: argv = [electron, '.', ...], prod: argv = [app.exe, file?, ...]
   const startIndex = is.dev ? 2 : 1
   for (let i = startIndex; i < argv.length; i++) {
-    if (/\.(md|markdown|txt)$/i.test(argv[i])) return argv[i]
+    if (/\.(md|markdown|txt)$/i.test(argv[i])) return resolve(cwd, argv[i])
   }
   return null
-}
-
-/** Reads a file and sends its content to the window via IPC */
-function sendFileToWindow(win: BrowserWindow, filePath: string): void {
-  try {
-    const content = readFileSync(filePath, 'utf-8')
-    win.webContents.send('open-file-from-arg', filePath, content)
-  } catch (e) {
-    console.error('failed to read file:', e)
-  }
 }
 
 function createWindow(): void {
@@ -105,8 +107,15 @@ function createWindow(): void {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    openExternalUrl(details.url)
     return { action: 'deny' }
+  })
+
+  // The window must never leave the app page: any page loaded here would get window.api
+  mainWindow.webContents.on('will-navigate', (event) => {
+    if (event.url === mainWindow?.webContents.getURL()) return // dev-server reload
+    event.preventDefault()
+    openExternalUrl(event.url)
   })
 
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
@@ -124,12 +133,12 @@ if (!gotLock) {
   app.quit()
 } else {
   // second instance attempt: focus the existing window and pass the file
-  app.on('second-instance', (_, argv) => {
+  app.on('second-instance', (_, argv, workingDirectory) => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
-      const filePath = getArgFilePath(argv)
-      if (filePath) sendFileToWindow(mainWindow, filePath)
+      const filePath = getArgFilePath(argv, workingDirectory)
+      if (filePath) mainWindow.webContents.send('open-file-from-arg', filePath)
     }
   })
 
@@ -138,12 +147,13 @@ if (!gotLock) {
   let pendingFilePath: string | null = null
 
   app.whenReady().then(() => {
-    // Serve local image files via local-file:// protocol
     // IPC: read an image file and return it as a data URL
     ipcMain.handle('image:toDataUrl', async (_, filePath: string) => {
+      const mimeType = getImageMimeType(filePath)
+      if (!mimeType) return null
       try {
         const data = readFileSync(filePath)
-        return `data:${getMimeType(filePath)};base64,${data.toString('base64')}`
+        return `data:${mimeType};base64,${data.toString('base64')}`
       } catch {
         return null
       }
@@ -153,7 +163,7 @@ if (!gotLock) {
     electronApp.setAppUserModelId('com.k-md-viewer.app')
 
     // file association launch includes the file path in argv
-    pendingFilePath = getArgFilePath(process.argv)
+    pendingFilePath = getArgFilePath(process.argv, process.cwd())
 
     app.on('browser-window-created', (_, window) => {
       optimizer.watchWindowShortcuts(window)
@@ -172,9 +182,9 @@ if (!gotLock) {
     // IPC: register .md / .markdown file association (Windows only)
     ipcMain.handle('app:registerFileAssociation', () => registerFileAssociation())
 
-    // IPC: open file dialog
-    ipcMain.handle('dialog:openFile', async () => {
-      const result = await dialog.showOpenDialog({
+    // IPC: open file dialog — returns the chosen path only
+    ipcMain.handle('dialog:openFile', async (event) => {
+      const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
         properties: ['openFile'],
         filters: [
           { name: 'Markdown', extensions: ['md', 'markdown', 'txt'] },
@@ -182,28 +192,26 @@ if (!gotLock) {
         ]
       })
       if (result.canceled || result.filePaths.length === 0) return null
-      const filePath = result.filePaths[0]
-      const content = readFileSync(filePath, 'utf-8')
-      return { filePath, content }
+      return result.filePaths[0]
     })
 
-    // IPC: save file
-    ipcMain.handle('dialog:saveFile', async (_, { filePath, content }: { filePath: string; content: string }) => {
-      if (filePath) {
-        writeFileSync(filePath, content, 'utf-8')
-        return filePath
-      }
-      const result = await dialog.showSaveDialog({
+    // IPC: save file (shows the Save As dialog when filePath is null)
+    ipcMain.handle('dialog:saveFile', async (
+      event,
+      req: Omit<SaveRequest, 'filePath'> & { filePath: string | null }
+    ): Promise<SaveResult> => {
+      if (req.filePath) return saveTextFile({ ...req, filePath: req.filePath })
+      const result = await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender)!, {
         filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }]
       })
-      if (result.canceled || !result.filePath) return null
-      writeFileSync(result.filePath, content, 'utf-8')
-      return result.filePath
+      if (result.canceled || !result.filePath) return { status: 'canceled' }
+      // the dialog has already asked about overwriting
+      return saveTextFile({ ...req, filePath: result.filePath, force: true })
     })
 
     // IPC: open folder dialog
-    ipcMain.handle('dialog:openFolder', async () => {
-      const result = await dialog.showOpenDialog({
+    ipcMain.handle('dialog:openFolder', async (event) => {
+      const result = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
         properties: ['openDirectory']
       })
       if (result.canceled || result.filePaths.length === 0) return null
@@ -211,11 +219,8 @@ if (!gotLock) {
       return { folderPath, entries: readDirEntries(folderPath) }
     })
 
-    // IPC: read a file (called when the user clicks a file in the sidebar)
-    ipcMain.handle('file:read', async (_, filePath: string) => {
-      const content = readFileSync(filePath, 'utf-8')
-      return { filePath, content }
-    })
+    // IPC: read a text file by path
+    ipcMain.handle('file:read', async (_, filePath: string) => readTextFile(filePath))
 
     // IPC: read folder entries without a dialog (used to restore the sidebar from session)
     ipcMain.handle('folder:read', async (_, folderPath: string) => {
@@ -226,18 +231,21 @@ if (!gotLock) {
       }
     })
 
-    // IPC: unsaved-changes confirm dialog (returns 0=save, 1=discard, 2=cancel)
+    // IPC: message box (returns the index of the clicked button; closing it returns the last one)
     ipcMain.handle('dialog:confirm', async (event, opts: {
-      title: string; message: string; buttons: string[]
+      title: string; message: string; detail?: string; buttons: string[]
+      type?: 'question' | 'warning' | 'error' | 'info'; defaultId?: number
     }) => {
       const win = BrowserWindow.fromWebContents(event.sender)!
       const result = await dialog.showMessageBox(win, {
-        type: 'question',
+        type: opts.type ?? 'question',
         buttons: opts.buttons,
-        defaultId: 0,
-        cancelId: 2,
+        defaultId: opts.defaultId ?? 0,
+        cancelId: opts.buttons.length - 1,
+        noLink: true,
         title: opts.title,
-        message: opts.message
+        message: opts.message,
+        detail: opts.detail
       })
       return result.response
     })

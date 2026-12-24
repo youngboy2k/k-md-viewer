@@ -7,7 +7,7 @@ interface P {
 }
 
 /** 기본 stroke 기반 아이콘 래퍼 */
-function S({ size = 18, children, className, style }: P & { children: React.ReactNode }) {
+function S({ size = 18, children, className, style, strokeWidth = '1.6' }: P & { children: React.ReactNode; strokeWidth?: string }) {
   return (
     <svg
       width={size}
@@ -15,7 +15,7 @@ function S({ size = 18, children, className, style }: P & { children: React.Reac
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.6"
+      strokeWidth={strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
