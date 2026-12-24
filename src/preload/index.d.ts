@@ -18,6 +18,8 @@ declare global {
       } | null>
       getVersion: () => Promise<string>
       getInitialFile: () => Promise<string | null>
+      registerFileAssociation: () => Promise<boolean>
+      imageToDataUrl: (filePath: string) => Promise<string | null>
       onOpenFile: (callback: (filePath: string, content: string) => void) => () => void
     }
   }

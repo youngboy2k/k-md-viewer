@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { IcClose } from './Icons'
 
+const IS_WINDOWS = window.electron.process.platform === 'win32'
+
 interface LibEntry {
   name: string
   version: string
@@ -27,8 +29,17 @@ interface Props {
   onClose: () => void
 }
 
+type AssocState = 'idle' | 'ok' | 'fail'
+
 export default function AboutModal({ onClose }: Props): React.JSX.Element {
   const [version, setVersion] = useState('...')
+  const [assocState, setAssocState] = useState<AssocState>('idle')
+
+  const handleRegisterAssoc = async (): Promise<void> => {
+    const ok = await window.api.registerFileAssociation()
+    setAssocState(ok ? 'ok' : 'fail')
+    // 'ok' means Windows Settings was opened — user completes the step there
+  }
 
   useEffect(() => {
     window.api.getVersion().then(setVersion)
@@ -143,6 +154,52 @@ export default function AboutModal({ onClose }: Props): React.JSX.Element {
               MIT
             </span>
           </div>
+
+          {/* file association (Windows only) */}
+          {IS_WINDOWS && (
+            <div style={{ marginBottom: 20 }}>
+              <div
+                style={{
+                  fontSize: 11,
+                  fontWeight: 700,
+                  color: 'var(--vsc-text-muted)',
+                  letterSpacing: '0.08em',
+                  textTransform: 'uppercase',
+                  marginBottom: 8,
+                }}
+              >
+                File Association
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button
+                  onClick={handleRegisterAssoc}
+                  style={{
+                    fontSize: 12,
+                    padding: '5px 14px',
+                    borderRadius: 4,
+                    border: '1px solid var(--vsc-border)',
+                    background: 'var(--vsc-accent)',
+                    color: '#fff',
+                    cursor: 'pointer',
+                    fontWeight: 600,
+                  }}
+                >
+                  .md / .markdown 기본 앱으로 설정
+                </button>
+                {assocState === 'ok' && (
+                  <span style={{ fontSize: 11, color: '#4ec94e', lineHeight: 1.5 }}>
+                    Windows 설정이 열렸습니다.<br />
+                    <span style={{ color: 'var(--vsc-text-muted)' }}>
+                      검색창에 <b>.md</b> 입력 후 K-MD Viewer를 선택하세요.
+                    </span>
+                  </span>
+                )}
+                {assocState === 'fail' && (
+                  <span style={{ fontSize: 11, color: '#e05454' }}>실패 — Windows 설정에서 직접 변경하세요.</span>
+                )}
+              </div>
+            </div>
+          )}
 
           {/* open source libraries */}
           <div

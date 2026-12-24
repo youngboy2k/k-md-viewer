@@ -428,7 +428,7 @@ export default function App(): React.JSX.Element {
 
             {viewMode === 'preview' && (
               <div className="flex-1 overflow-hidden">
-                <Preview key={activeTabId} content={content} isDark={isDark} />
+                <Preview key={activeTabId} content={content} isDark={isDark} filePath={filePath} />
               </div>
             )}
 
@@ -462,6 +462,7 @@ export default function App(): React.JSX.Element {
                     content={content}
                     onScrollLine={handlePreviewScrollLine}
                     isDark={isDark}
+                    filePath={filePath}
                   />
                 </div>
               </>

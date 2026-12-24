@@ -1,7 +1,46 @@
 import { app, shell, BrowserWindow, ipcMain, dialog, nativeImage } from 'electron'
-import { join } from 'path'
+import { join, extname } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { readFileSync, writeFileSync, readdirSync, statSync } from 'fs'
+import { spawnSync } from 'child_process'
+
+function getMimeType(filePath: string): string {
+  const ext = extname(filePath).toLowerCase()
+  const types: Record<string, string> = {
+    '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif', '.svg': 'image/svg+xml', '.webp': 'image/webp',
+    '.bmp': 'image/bmp', '.ico': 'image/x-icon',
+  }
+  return types[ext] ?? 'application/octet-stream'
+}
+
+const FILE_ASSOC_PROG_ID = 'KMdViewer.md'
+
+function registerFileAssociation(): boolean {
+  if (process.platform !== 'win32') return false
+  try {
+    if (!is.dev) {
+      // Write registry entries so the app appears in "Open With"
+      // Note: Windows 10/11 UserChoice hash protection blocks direct default-app changes,
+      // so we register the app and then open Windows Settings for the user to confirm.
+      const exe = process.execPath
+      const reg = (key: string, ...args: string[]): void => {
+        spawnSync('reg', ['add', key, ...args, '/f'], { stdio: 'ignore' })
+      }
+      for (const ext of ['.md', '.markdown']) {
+        reg(`HKCU\\Software\\Classes\\${ext}\\OpenWithProgids`, '/v', FILE_ASSOC_PROG_ID, '/d', '')
+      }
+      reg(`HKCU\\Software\\Classes\\${FILE_ASSOC_PROG_ID}`, '/ve', '/d', 'Markdown Document')
+      reg(`HKCU\\Software\\Classes\\${FILE_ASSOC_PROG_ID}\\DefaultIcon`, '/ve', '/d', `"${exe}",0`)
+      reg(`HKCU\\Software\\Classes\\${FILE_ASSOC_PROG_ID}\\shell\\open\\command`, '/ve', '/d', `"${exe}" "%1"`)
+    }
+    // Open Windows Default Apps settings for the user to complete the association
+    shell.openExternal('ms-settings:defaultapps')
+    return true
+  } catch {
+    return false
+  }
+}
 
 /** Returns the icon path for the current platform and environment */
 function getIconPath(): string {
@@ -99,6 +138,17 @@ if (!gotLock) {
   let pendingFilePath: string | null = null
 
   app.whenReady().then(() => {
+    // Serve local image files via local-file:// protocol
+    // IPC: read an image file and return it as a data URL
+    ipcMain.handle('image:toDataUrl', async (_, filePath: string) => {
+      try {
+        const data = readFileSync(filePath)
+        return `data:${getMimeType(filePath)};base64,${data.toString('base64')}`
+      } catch {
+        return null
+      }
+    })
+
     // Windows taskbar grouping ID — must match build.appId in package.json
     electronApp.setAppUserModelId('com.k-md-viewer.app')
 
@@ -118,6 +168,9 @@ if (!gotLock) {
 
     // IPC: app version
     ipcMain.handle('app:getVersion', () => app.getVersion())
+
+    // IPC: register .md / .markdown file association (Windows only)
+    ipcMain.handle('app:registerFileAssociation', () => registerFileAssociation())
 
     // IPC: open file dialog
     ipcMain.handle('dialog:openFile', async () => {

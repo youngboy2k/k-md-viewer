@@ -52,12 +52,14 @@ export interface PreviewHandle {
 interface PreviewProps {
   content: string
   isDark: boolean
+  filePath?: string | null
   onScrollLine?: (line: number) => void
 }
 
 
+
 const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
-  { content, isDark, onScrollLine },
+  { content, isDark, filePath, onScrollLine },
   ref
 ) {
   const { t } = useI18n()
@@ -150,6 +152,29 @@ const Preview = forwardRef<PreviewHandle, PreviewProps>(function Preview(
       }
     })
   }, [html, t.code.copy, t.code.copied])
+
+  // Replace relative <img> src with data URLs via IPC (works in both dev and prod)
+  useEffect(() => {
+    const container = contentRef.current
+    if (!container || !filePath) return
+
+    const normalized = filePath.replace(/\\/g, '/')
+    const baseUrl = `file:///${normalized.replace(/^\//, '')}`
+
+    container.querySelectorAll<HTMLImageElement>('img[src]').forEach(async (img) => {
+      const src = img.getAttribute('src') ?? ''
+      if (!src || /^(https?:|data:|blob:)/.test(src)) return
+      try {
+        const resolved = new URL(src, baseUrl)
+        // Strip leading slash before Windows drive letter: /C:/... → C:/...
+        const absPath = resolved.pathname.replace(/^\/([A-Za-z]:)/, '$1')
+        const dataUrl = await window.api.imageToDataUrl(absPath)
+        if (dataUrl) img.src = dataUrl
+      } catch {
+        // ignore unresolvable paths
+      }
+    })
+  }, [html, filePath])
 
   return (
     <div

@@ -32,6 +32,14 @@ const api = {
   getInitialFile: (): Promise<string | null> =>
     ipcRenderer.invoke('app:getInitialFile'),
 
+  /** Registers .md / .markdown file association on Windows. Returns true on success. */
+  registerFileAssociation: (): Promise<boolean> =>
+    ipcRenderer.invoke('app:registerFileAssociation'),
+
+  /** Reads an image file and returns it as a base64 data URL */
+  imageToDataUrl: (filePath: string): Promise<string | null> =>
+    ipcRenderer.invoke('image:toDataUrl', filePath),
+
   /** Subscribes to file-open events while the app is running. Returns a cleanup function. */
   onOpenFile: (callback: (filePath: string, content: string) => void): (() => void) => {
     const handler = (_: Electron.IpcRendererEvent, filePath: string, content: string): void =>
