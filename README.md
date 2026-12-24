@@ -12,19 +12,28 @@ Runs on Windows and Linux.
 - **Split mode** — editor and preview side by side (drag to resize)
 - **Editor mode** — markdown editor based on CodeMirror 6
 - **Scroll sync** — editor and preview scroll together in split mode
+- **Zoom** — 50–300% for the document only, remembered between sessions
+- **Find in document** — search in the preview with all matches highlighted
+- **Outline** — panel with all headings; the current one is highlighted
+- **Back/Forward** — return to where you were before following a link (also with the mouse side buttons)
 
 ### File Management
 - **Open/Save** — native dialogs, `Ctrl+O` / `Ctrl+S`
 - **Save As** — `Ctrl+Shift+S`
 - **Unsaved changes dialog** — asks Save / Don't Save / Cancel when closing a tab with unsaved edits
 - **External change detection** — asks before overwriting a file that another program has changed
+- **Auto reload** — changes made by other programs appear automatically; tabs with unsaved edits are left alone
 - **Encoding preserved** — UTF-8, UTF-16 and CP949 (EUC-KR) files keep their encoding, BOM and line endings
 - **Drag and drop** — drop a `.md`, `.markdown` or `.txt` file onto the window to open it
 - **File explorer** — browse the markdown and text files in a folder
+- **Folder search** — search all documents in a folder and jump to the matching line
+- **Recent files** — reopen one of the last 10 files
 - **File association** — double-clicking a `.md` / `.markdown` file opens it in the app, reusing the window if it is already running
+- **Print and PDF** — prints or exports only the document, on A4 with a white background
 
 ### UI/UX
 - **Unsaved indicator** — tabs with unsaved changes are marked with a dot
+- **Tab menu** — right-click a tab for Close, Close Others and Close All
 - **Session restore** — open tabs and unsaved edits are restored on the next launch
 - **Dark/Light theme** — toggle in the activity bar
 - **Multilingual UI** — 한국어 · English · 日本語 · 中文 · Español · Deutsch · Français · العربية · Русский · Português (selector in the activity bar)
@@ -33,6 +42,10 @@ Runs on Windows and Linux.
 - **Multilingual documents** — Noto Sans KR font, full Unicode range
 - **Syntax highlighting** — highlight.js with 100+ languages, follows the dark/light theme
 - **Copy button** — copies a code block to the clipboard
+- **Mermaid diagrams** — flowcharts, sequence diagrams, Gantt charts and more
+- **Math** — KaTeX formulas with `$...$`, `$$...$$` and ```` ```math ````
+- **GitHub extensions** — alerts (`> [!NOTE]`), footnotes and `:emoji:` codes
+- **Front matter** — YAML at the start of a file is shown as a collapsed block
 - **Task lists** — renders `- [ ]` / `- [x]`
 - **Anchor links** — GitHub-style heading anchors, including non-Latin headings
 - **Document links** — relative links to `.md` / `.txt` files open in a tab, `guide.md#install` jumps to the heading; web links open in the browser
@@ -52,6 +65,8 @@ Runs on Windows and Linux.
 | Code editor | CodeMirror 6 (@uiw/react-codemirror) |
 | Syntax highlighting | highlight.js |
 | Text encoding | iconv-lite |
+| Diagrams | Mermaid |
+| Math | KaTeX |
 
 ## Keyboard Shortcuts
 
@@ -63,6 +78,14 @@ Runs on Windows and Linux.
 | `Ctrl + T` | New tab |
 | `Ctrl + W` | Close current tab |
 | `Ctrl + \` | Toggle file explorer |
+| `Ctrl + F` | Find in document |
+| `Ctrl + Shift + F` | Search in folder |
+| `Ctrl + Shift + O` | Toggle outline |
+| `Alt + ←` / `Alt + →` | Back / forward |
+| `Ctrl + +` / `Ctrl + -` | Zoom in / out |
+| `Ctrl + 0` | Reset zoom |
+| `Ctrl + P` | Print |
+| `Ctrl + Shift + P` | Save as PDF |
 
 ## Build Output
 
@@ -114,11 +137,17 @@ k-md-viewer/
 ├── src/
 │   ├── main/
 │   │   ├── index.ts              # Electron main process (IPC, dialogs, windows)
-│   │   └── textFile.ts           # Reading/saving text files (encoding, conflict check)
+│   │   ├── textFile.ts           # Reading/saving text files (encoding, conflict check)
+│   │   └── folderSearch.ts       # Search in all documents of a folder
 │   ├── preload/
 │   │   └── index.ts              # Renderer-to-main IPC bridge
 │   └── renderer/src/
 │       ├── App.tsx               # Layout, tabs, open/save, drag-and-drop
+│       ├── markdown.ts           # Markdown to sanitized HTML, local links and images
+│       ├── diagrams.ts           # Mermaid diagrams
+│       ├── printDocument.ts      # Print-only copy for printing and PDF
+│       ├── useRenderedDocument.ts # Rendering schedule for large documents
+│       ├── recentFiles.ts        # Recent files list
 │       ├── session.ts            # Session persistence via localStorage
 │       ├── types.ts              # Tab type and helpers
 │       ├── i18n/
@@ -128,8 +157,11 @@ k-md-viewer/
 │       │   ├── ActivityBar.tsx   # Left sidebar with buttons and language selector
 │       │   ├── TabBar.tsx        # Tab bar
 │       │   ├── Editor.tsx        # CodeMirror 6 editor
-│       │   ├── Preview.tsx       # Markdown rendering, links, images, scroll sync
+│       │   ├── Preview.tsx       # Preview, link handling, scroll sync
+│       │   ├── FindBar.tsx       # Find in the preview
+│       │   ├── OutlinePanel.tsx  # Outline of headings
 │       │   ├── FileSidebar.tsx   # File explorer
+│       │   ├── FolderSearch.tsx  # Folder search field and results
 │       │   ├── StatusBar.tsx     # Bottom status bar
 │       │   ├── AboutModal.tsx    # About dialog, file association
 │       │   └── Icons.tsx         # SVG icons
